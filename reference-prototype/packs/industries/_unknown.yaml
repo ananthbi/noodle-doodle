@@ -1,0 +1,10 @@
+# Fallback for any business the framework has no pack for yet.
+# Conservative by design: unknown businesses lean toward conditional approval or review,
+# and the review outcomes tell you which new industry pack to write next.
+id: _unknown
+name: Unclassified business
+mcc: ["7299"]
+keywords: []
+base_risk: 35
+extra_checks: []
+integration_preferences: [payment_link, hosted_checkout]

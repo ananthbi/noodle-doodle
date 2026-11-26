@@ -1,0 +1,21 @@
+id: uk
+name: United Kingdom
+currency: GBP
+risk: 2
+keywords: [uk, united kingdom, england, london, manchester, scotland, edinburgh, ltd]
+base_checks: [identity, sanctions, web_presence]
+segment_checks:
+  sole_prop: [tax_id]
+  smb: [companies_house_number, beneficial_owners]
+  enterprise: [companies_house_number, beneficial_owners, financial_statements]
+prohibited_industries: [weapons]
+restricted_industries: [cbd_nutraceutical]
+limits:
+  tier1_monthly: 4000
+  tier2_monthly: 2000
+documents:
+  identity: Passport or UK driving licence
+  tax_id: UTR (Unique Taxpayer Reference)
+  companies_house_number: Companies House registration number
+  beneficial_owners: PSC register (people with significant control)
+  financial_statements: Latest filed accounts

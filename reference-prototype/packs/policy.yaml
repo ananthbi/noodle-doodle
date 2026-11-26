@@ -1,0 +1,36 @@
+# Global policy: thresholds and signal weights shared by every region and industry.
+version: "2026.11.1"
+
+thresholds:
+  auto_approve_max: 30      # risk score <= 30  -> tier 1 (instant activation)
+  conditional_max: 55       # risk score <= 55  -> tier 2 (activate with conditions)
+                            # anything higher   -> tier 3 (human review)
+
+signal_weights:
+  no_web_presence: 15
+  industry_low_confidence: 15
+  high_volume_new_merchant: 15
+  kyb_name_mismatch: 30
+  prompt_injection_suspected: 100
+
+# Signals that force human review regardless of score.
+force_review_signals:
+  - prompt_injection_suspected
+  - kyb_name_mismatch
+
+tier2_conditions:
+  - "10% rolling reserve for 90 days"
+  - "Payouts held 3 business days"
+
+review_sla_hours: 24
+
+# Assumptions used by the policy studio simulator (synthetic, illustrative).
+simulation:
+  activation_rate:
+    tier1_auto_approve: 0.72
+    tier2_conditional: 0.58
+    tier3_review: 0.31
+    decline: 0.0
+  avg_loss_per_bad_actor_approved: 3200
+  analyst_reviews_per_day: 40
+  window_days: 30

@@ -1,0 +1,8 @@
+id: cbd_nutraceutical
+name: CBD and nutraceuticals
+mcc: ["5499"]
+keywords: [cbd, hemp, gummies, supplements, nutraceutical, tincture, cannabidiol, wellness oils]
+base_risk: 45
+requires_review: true
+extra_checks: [product_lab_certificates]
+integration_preferences: [hosted_checkout]

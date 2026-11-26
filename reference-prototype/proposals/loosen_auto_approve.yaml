@@ -1,0 +1,8 @@
+# Policy studio proposal: raise the auto-approve threshold from 30 to 40.
+# Expect more instant activations, a smaller review queue, and higher expected losses.
+title: Raise auto-approve threshold to 40
+author: growth-pm@example.com
+override:
+  policy:
+    thresholds:
+      auto_approve_max: 40

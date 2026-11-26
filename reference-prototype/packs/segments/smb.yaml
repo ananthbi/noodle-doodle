@@ -1,0 +1,5 @@
+id: smb
+name: Small and medium business
+risk: 5
+keywords: [llc, inc, gmbh, ltd, corp, company, team of, employees, co, partners, sarl, bv]
+limit_multiplier: 4.0

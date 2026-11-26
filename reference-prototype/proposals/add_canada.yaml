@@ -1,0 +1,28 @@
+# Policy studio proposal: launch Canada.
+# Applied on top of the live packs for simulation; nothing changes in production until approved.
+title: Launch Canada (sole props auto-approve under CAD 2K/month)
+author: risk-pm@example.com
+override:
+  regions:
+    ca:
+      id: ca
+      name: Canada
+      currency: CAD
+      risk: 2
+      keywords: [canada, toronto, vancouver, montreal, ontario, quebec, calgary]
+      base_checks: [identity, sanctions, web_presence]
+      segment_checks:
+        sole_prop: [tax_id]
+        smb: [business_number, beneficial_owners]
+        enterprise: [business_number, beneficial_owners, financial_statements]
+      prohibited_industries: [weapons]
+      restricted_industries: [cbd_nutraceutical]
+      limits:
+        tier1_monthly: 2000
+        tier2_monthly: 1000
+      documents:
+        identity: Passport or provincial photo ID
+        tax_id: Social Insurance Number (SIN)
+        business_number: CRA Business Number (BN)
+        beneficial_owners: Individuals with significant control
+        financial_statements: Latest annual financial statements

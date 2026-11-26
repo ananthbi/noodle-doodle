@@ -1,0 +1,8 @@
+id: weapons
+name: Weapons and ammunition
+mcc: ["5941"]
+keywords: [firearms, ammunition, ammo, guns, rifles]
+base_risk: 90
+prohibited: true
+extra_checks: []
+integration_preferences: []

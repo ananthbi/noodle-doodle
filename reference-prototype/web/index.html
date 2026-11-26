@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OnboardKit: agentic merchant onboarding</title>
+<style>
+  :root { --bg:#f6f5f2; --card:#fff; --ink:#1f1e1c; --muted:#6b6a66; --line:#e3e1db; --accent:#2f5d50;
+          --accent-bg:#e6f0ec; --warn:#8a5a00; --warn-bg:#fbf0d9; --bad:#9b2c2c; --bad-bg:#fbe7e7;
+          --good:#2f6b2f; --good-bg:#e7f3e3; --r:10px; font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  * { box-sizing:border-box } body { margin:0; background:var(--bg); color:var(--ink); font-size:14px; }
+  header { display:flex; align-items:center; gap:24px; padding:14px 28px; background:var(--card); border-bottom:1px solid var(--line); }
+  header h1 { font-size:16px; margin:0; font-weight:600 } header .ver { color:var(--muted); font-size:12px; margin-left:auto }
+  nav button { background:none; border:none; padding:8px 12px; border-radius:8px; cursor:pointer; color:var(--muted); font-size:14px }
+  nav button.on { background:var(--accent-bg); color:var(--accent); font-weight:600 }
+  main { padding:24px 28px; max-width:1280px; margin:0 auto } section { display:none } section.on { display:block }
+  .grid { display:grid; grid-template-columns: 1.25fr 1fr; gap:20px }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:var(--r); padding:18px }
+  .card h2 { font-size:14px; margin:0 0 12px; font-weight:600 } .muted { color:var(--muted) }
+  .personas { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:14px }
+  .chip { border:1px solid var(--line); background:var(--card); border-radius:999px; padding:6px 12px; cursor:pointer; font-size:13px }
+  .chip:hover { border-color:var(--accent) }
+  .chat { height:440px; overflow:auto; display:flex; flex-direction:column; gap:10px; padding:4px }
+  .msg { max-width:85%; padding:10px 13px; border-radius:12px; white-space:pre-wrap; line-height:1.45 }
+  .msg.merchant { align-self:flex-end; background:var(--accent); color:#fff; border-bottom-right-radius:4px }
+  .msg.agent { align-self:flex-start; background:#f1efea; border-bottom-left-radius:4px }
+  .composer { display:flex; gap:8px; margin-top:12px } .composer input, textarea, input.f { flex:1; padding:10px; border:1px solid var(--line); border-radius:8px; font:inherit }
+  button.p { background:var(--accent); color:#fff; border:none; border-radius:8px; padding:9px 14px; cursor:pointer; font:inherit; font-weight:600 }
+  button.s { background:var(--card); color:var(--ink); border:1px solid var(--line); border-radius:8px; padding:9px 14px; cursor:pointer; font:inherit }
+  button.d { background:var(--bad); color:#fff; border:none; border-radius:8px; padding:9px 14px; cursor:pointer; font:inherit; font-weight:600 }
+  .actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px }
+  .docs { display:grid; gap:8px; margin-top:10px; padding:12px; background:#faf9f6; border:1px dashed var(--line); border-radius:8px }
+  .docs label { font-size:12px; color:var(--muted) }
+  .pill { display:inline-block; padding:2px 9px; border-radius:999px; font-size:12px; font-weight:600; background:#eee; }
+  .pill.pass,.pill.live,.pill.tier1_auto_approve { background:var(--good-bg); color:var(--good) }
+  .pill.warn,.pill.needs_document,.pill.tier2_conditional,.pill.in_review,.pill.verify,.pill.confirm,.pill.awaiting_first_txn { background:var(--warn-bg); color:var(--warn) }
+  .pill.fail,.pill.review,.pill.tier3_review,.pill.decline,.pill.declined,.pill.unsupported_region { background:var(--bad-bg); color:var(--bad) }
+  table { width:100%; border-collapse:collapse } td,th { text-align:left; padding:7px 6px; border-bottom:1px solid var(--line); vertical-align:top; font-size:13px }
+  th { color:var(--muted); font-weight:500 } .kv td:first-child { color:var(--muted); width:38% }
+  .mono { font-family: ui-monospace, Menlo, monospace; font-size:12px; white-space:pre-wrap; word-break:break-all }
+  .bar { height:26px; background:var(--accent); border-radius:6px; color:#fff; font-size:12px; display:flex; align-items:center; padding:0 8px; min-width:28px }
+  .row { display:flex; align-items:center; gap:12px; margin:8px 0 } .row .lbl { width:150px; color:var(--muted) }
+  .stats { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-bottom:16px }
+  .stat .v { font-size:22px; font-weight:600 } .stat .k { color:var(--muted); font-size:12px }
+  .delta.up { color:var(--good) } .delta.down { color:var(--bad) } .note { font-size:12px; color:var(--muted); margin-top:8px }
+  .review-item { border:1px solid var(--line); border-radius:8px; padding:12px; margin-bottom:10px; cursor:pointer } .review-item.sel { border-color:var(--accent) }
+  textarea { width:100%; min-height:280px; font-family:ui-monospace,Menlo,monospace; font-size:12px }
+</style>
+</head>
+<body>
+<header>
+  <h1>OnboardKit</h1>
+  <nav>
+    <button data-tab="merchant" class="on">Merchant onboarding</button>
+    <button data-tab="review">Reviewer copilot</button>
+    <button data-tab="studio">Policy studio</button>
+    <button data-tab="metrics">Funnel &amp; audit</button>
+  </nav>
+  <span class="ver" id="ver"></span>
+</header>
+<main>
+  <!-- MERCHANT -->
+  <section id="merchant" class="on">
+    <div class="personas" id="personas"></div>
+    <div class="grid">
+      <div class="card">
+        <h2>Onboarding agent</h2>
+        <div class="chat" id="chat"><div class="muted">Pick a sample merchant above, or describe a business in your own words.</div></div>
+        <div id="stageActions"></div>
+        <div class="composer"><input id="msg" placeholder="Describe your business, include a website or social link…"><button class="p" id="send">Send</button></div>
+      </div>
+      <div class="card">
+        <h2>What the agent is doing <span id="stagePill"></span></h2>
+        <div id="state" class="muted">No case yet.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- REVIEW -->
+  <section id="review">
+    <div class="grid">
+      <div class="card"><h2>Review queue</h2><div id="queue" class="muted">Loading…</div></div>
+      <div class="card"><h2>Evidence pack</h2><div id="evidence" class="muted">Select a case.</div></div>
+    </div>
+  </section>
+
+  <!-- STUDIO -->
+  <section id="studio">
+    <div class="grid">
+      <div class="card">
+        <h2>Policy proposal</h2>
+        <div class="personas" id="proposalChips"></div>
+        <textarea id="proposal"></textarea>
+        <div class="actions"><button class="p" id="simulate">Simulate on 5,000 merchants</button></div>
+        <div class="actions"><input class="f" id="approver" placeholder="Approver email (must differ from author)"><button class="s" id="apply">Approve &amp; apply</button></div>
+        <div class="note" id="applyNote"></div>
+      </div>
+      <div class="card"><h2>Impact: live policy vs. proposal</h2><div id="sim" class="muted">Run a simulation to compare.</div></div>
+    </div>
+  </section>
+
+  <!-- METRICS -->
+  <section id="metrics">
+    <div class="stats" id="stats"></div>
+    <div class="grid">
+      <div class="card"><h2>Onboarding funnel</h2><div id="funnel"></div></div>
+      <div class="card">
+        <h2>Activation agent &amp; audit</h2>
+        <div class="actions"><button class="s" id="runAct">Run activation agent (+48h)</button><button class="s" id="verifyAudit">Verify audit chain</button></div>
+        <div id="actOut" class="note"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+const PERSONAS = [
+  ["Candle maker, US", "I make soy candles and sell them on Instagram and at the farmers market. It's just me. instagram.com/mayaslowburn"],
+  ["Food truck, Chicago", "Rosa's Tacos LLC, a food truck in Chicago with 3 employees. We also cater. rosastacos.com"],
+  ["SaaS, Berlin", "Ledgerly GmbH: invoicing API for developers, 40 employees, based in Berlin. ledgerly.io"],
+  ["CBD shop, Germany", "Hempwell GmbH, team of 12, sells CBD oils and gummies online from Berlin. hempwell.de"],
+  ["Tour operator, UK", "Northlight Tours Ltd runs Highlands tours and sells festival tickets from London. northlighttours.co.uk"],
+  ["Bookkeeper, Denver", "Bright Books LLC does bookkeeping for creative businesses in Denver, monthly retainer clients. brightbooks.com"],
+  ["Pottery, Canada", "Maple Craft Co. sells handmade pottery at pop-ups and online. maplecraft.ca"],
+  ["Unclear business", "I run Quantum Flux Labs in Denver. quantumflux.com"],
+];
+const $ = s => document.querySelector(s);
+const h = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) k === "class" ? e.className = v : k.startsWith("on") ? e[k] = v : e.setAttribute(k, v);
+  for (const k of kids.flat()) e.append(k?.nodeType ? k : document.createTextNode(k ?? "")); return e; };
+const pill = (t) => h("span", {class: "pill " + t}, t.replaceAll("_", " "));
+const api = async (path, body) => { const r = await fetch(path, body === undefined ? {} : {method: "POST",
+  headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)}); const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.status); return j; };
+let caseId = null;
+
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("nav button, section").forEach(x => x.classList.remove("on"));
+  b.classList.add("on"); $("#" + b.dataset.tab).classList.add("on");
+  ({review: loadQueue, metrics: loadMetrics, studio: loadProposals})[b.dataset.tab]?.();
+});
+
+// ---------------- merchant
+PERSONAS.forEach(([label, text]) => $("#personas").append(h("button", {class: "chip", onclick: () => start(text)}, label)));
+async function start(text) { render(await api("/api/cases", {text})); }
+async function send(payload) { render(await api(`/api/cases/${caseId}/messages`, payload)); }
+$("#send").onclick = () => { const t = $("#msg").value.trim(); if (!t) return; $("#msg").value = "";
+  caseId ? send({text: t}) : start(t); };
+$("#msg").onkeydown = e => { if (e.key === "Enter") $("#send").click(); };
+
+function render(c) {
+  caseId = c.id; location.hash = "resume/" + c.id;
+  const chat = $("#chat"); chat.replaceChildren(...c.messages.map(m => h("div", {class: "msg " + m.role}, m.text)));
+  chat.scrollTop = chat.scrollHeight;
+  $("#stagePill").replaceChildren(pill(c.stage));
+  const acts = $("#stageActions"); acts.replaceChildren();
+  if (c.stage === "confirm") acts.append(h("div", {class: "actions"}, h("button", {class: "p", onclick: () => send({text: "yes"})}, "Yes, that's right")));
+  const pending = c.checks.filter(x => x.status === "needs_document");
+  if (c.stage === "verify" && pending.length) {
+    const inputs = pending.map(x => [x.check, h("input", {class: "f", placeholder: x.detail})]);
+    acts.append(h("div", {class: "docs"}, h("label", {}, "Documents (values are tokenized; the agent never sees them)"),
+      ...inputs.map(([, i]) => i),
+      h("button", {class: "p", onclick: () => send({action: {type: "provide_documents",
+        documents: Object.fromEntries(inputs.map(([k, i]) => [k, i.value || "DEMO-" + k.toUpperCase()]))}})}, "Submit documents")));
+  }
+  if (c.stage === "awaiting_first_txn") acts.append(h("div", {class: "actions"},
+    h("button", {class: "p", onclick: () => send({action: {type: "simulate_payment"}})}, "Send $1 test payment")));
+  const p = c.profile, rows = [["Business", p.business_name || "?"], ["Industry", `${p.industry_id} (${Math.round(p.industry_confidence * 100)}%)`],
+    ["Segment", p.segment || "?"], ["Region", p.region_id || "?"], ["Channels", (p.channels || []).join(", ") || "?"]];
+  const state = [h("table", {class: "kv"}, rows.map(([k, v]) => h("tr", {}, h("td", {}, k), h("td", {}, v))))];
+  if (c.checks.length) state.push(h("h2", {style: "margin-top:16px"}, "Plan (from composed policy)"),
+    h("table", {}, c.checks.map(x => h("tr", {}, h("td", {}, x.check), h("td", {}, pill(x.status)), h("td", {class: "muted"}, x.detail)))));
+  if (c.signals.length) state.push(h("h2", {style: "margin-top:16px"}, "Risk signals"),
+    h("table", {}, c.signals.map(s => h("tr", {}, h("td", {}, s.code), h("td", {}, "+" + s.weight), h("td", {class: "muted"}, s.detail)))));
+  if (c.decision) state.push(h("h2", {style: "margin-top:16px"}, "Decision: policy engine, not the model"),
+    h("div", {}, pill(c.decision.tier), ` risk ${c.decision.risk_score} · ${c.decision.decided_by} · policy ${c.decision.policy_version}`),
+    h("div", {class: "mono", style: "margin-top:8px"}, c.decision.reasons.join("\n")));
+  if (c.integration) state.push(h("h2", {style: "margin-top:16px"}, "Integration plan"),
+    h("table", {}, c.integration.recommended.map(o => h("tr", {}, h("td", {}, o.name), h("td", {class: "muted"}, `${o.effort} · ${o.time_to_live}`)))),
+    c.integration.snippet ? h("div", {class: "mono", style: "margin-top:8px"}, c.integration.snippet) : "");
+  $("#state").replaceChildren(...state);
+}
+
+// ---------------- reviewer
+async function loadQueue() {
+  const items = await api("/api/review");
+  $("#queue").replaceChildren(...(items.length ? items.map(e => h("div", {class: "review-item", onclick: (ev) => {
+    document.querySelectorAll(".review-item").forEach(x => x.classList.remove("sel")); ev.currentTarget.classList.add("sel"); showEvidence(e); }},
+    h("div", {}, h("b", {}, e.business || e.case_id), " ", pill(e.decision.tier)),
+    h("div", {class: "muted"}, `${e.policy.industry} · ${e.policy.region} · risk ${e.decision.risk_score}`))) :
+    [h("div", {class: "muted"}, "Queue is empty. Onboard the CBD shop or the tour operator to fill it.")]));
+}
+function showEvidence(e) {
+  const analyst = h("input", {class: "f", placeholder: "Analyst name"}), note = h("input", {class: "f", placeholder: "Decision note"});
+  const decide = async (approve) => { try { await api(`/api/review/${e.case_id}`, {approve, analyst: analyst.value, note: note.value});
+    $("#evidence").replaceChildren(h("div", {}, approve ? "Approved. The merchant was notified and moved to integration." : "Declined.")); loadQueue(); }
+    catch (err) { alert(err.message); } };
+  $("#evidence").replaceChildren(
+    h("div", {style: "padding:10px;background:var(--warn-bg);border-radius:8px;margin-bottom:12px"}, h("b", {}, "Suggested: "), e.suggested_action),
+    h("table", {class: "kv"}, [["Industry", e.policy.industry], ["Region", e.policy.region], ["Segment", e.policy.segment],
+      ["Risk breakdown", Object.entries(e.policy.risk_breakdown).map(([k, v]) => `${k} +${v}`).join(", ")],
+      ["Documents (masked)", Object.entries(e.documents).map(([k, v]) => `${k}: ${v}`).join(", ") || "none"]]
+      .map(([k, v]) => h("tr", {}, h("td", {}, k), h("td", {}, v)))),
+    h("h2", {style: "margin-top:14px"}, "Signals with sources"),
+    h("table", {}, e.signals.map(s => h("tr", {}, h("td", {}, s.code), h("td", {}, "+" + s.weight), h("td", {class: "muted"}, `${s.detail} [${s.source}]`)))),
+    h("h2", {style: "margin-top:14px"}, "Why it's here"), h("div", {class: "mono"}, e.decision.reasons.join("\n")),
+    h("h2", {style: "margin-top:14px"}, `Audit trail (${e.audit.length} entries, hash-chained)`),
+    h("div", {class: "mono muted"}, e.audit.map(a => `${a.at.slice(11, 19)} ${a.actor} ${a.action}`).join("\n")),
+    h("div", {class: "actions"}, analyst, note),
+    h("div", {class: "actions"}, h("button", {class: "p", onclick: () => decide(true)}, "Approve (tier-2 limits)"), h("button", {class: "d", onclick: () => decide(false)}, "Decline")));
+}
+
+// ---------------- policy studio
+async function loadProposals() {
+  const props = await api("/api/proposals");
+  $("#proposalChips").replaceChildren(...Object.entries(props).map(([name, text]) =>
+    h("button", {class: "chip", onclick: () => { $("#proposal").value = text; }}, name)));
+  if (!$("#proposal").value) $("#proposal").value = Object.values(props)[0] || "";
+}
+const fmt = (k, v) => k.includes("rate") ? (v * 100).toFixed(1) + "%" : k === "expected_loss" ? "$" + Math.round(v).toLocaleString() : v.toLocaleString();
+const GOOD_UP = {auto_approve_rate: 1, activation_rate: 1, expected_activated: 1};
+$("#simulate").onclick = async () => {
+  $("#sim").textContent = "Simulating…";
+  try { const r = await api("/api/simulate", {proposal: $("#proposal").value});
+    $("#sim").replaceChildren(h("div", {style: "margin-bottom:10px"}, h("b", {}, r.title || "Proposal")),
+      h("table", {}, h("tr", {}, h("th", {}, "Metric"), h("th", {}, "Live"), h("th", {}, "Proposal"), h("th", {}, "Change")),
+        Object.entries(r.delta).map(([k, d]) => h("tr", {}, h("td", {}, k.replaceAll("_", " ")), h("td", {}, fmt(k, r.baseline[k])),
+          h("td", {}, fmt(k, r.proposal[k])), h("td", {class: "delta " + ((d > 0) === !!GOOD_UP[k] ? "up" : d === 0 ? "" : "down")}, (d > 0 ? "+" : "") + fmt(k, d))))),
+      h("p", {}, r.summary), h("div", {class: "note"}, "Synthetic population and loss assumptions from packs/policy.yaml. In production, replay last quarter's real applicants."));
+  } catch (e) { $("#sim").textContent = e.message; }
+};
+$("#apply").onclick = async () => {
+  try { const r = await api("/api/policy/apply", {proposal: $("#proposal").value, approver: $("#approver").value});
+    $("#applyNote").textContent = "Applied. Live policy is now " + r.version + ". New applicants use it immediately."; loadVersion(); }
+  catch (e) { $("#applyNote").textContent = e.message; }
+};
+
+// ---------------- metrics
+async function loadMetrics() {
+  const m = await api("/api/metrics"), max = Math.max(1, ...m.stages.map(s => s.count));
+  const stat = (v, k) => h("div", {class: "card stat"}, h("div", {class: "v"}, v ?? "–"), h("div", {class: "k"}, k));
+  $("#stats").replaceChildren(stat(m.stages[0].count, "Applications"), stat(m.auto_approve_rate != null ? Math.round(m.auto_approve_rate * 100) + "%" : null, "Auto-approved (of decided)"),
+    stat(m.median_minutes_to_first_txn != null ? m.median_minutes_to_first_txn + " min" : null, "Median time to first payment"), stat(m.in_review, "In review"));
+  $("#funnel").replaceChildren(...m.stages.map(s => h("div", {class: "row"}, h("div", {class: "lbl"}, s.stage),
+    h("div", {class: "bar", style: `width:${Math.max(6, 100 * s.count / max)}%`}, s.count))));
+}
+$("#runAct").onclick = async () => { const a = await api("/api/activation/run", {hours_ahead: 48});
+  $("#actOut").replaceChildren(...(a.length ? a.map(x => h("div", {style: "margin:6px 0"}, pill(x.arm), " ", x.case_id, ": ", x.sent ? x.text : "(holdout, not sent; counted as control)")) : ["No stalled merchants."])); };
+$("#verifyAudit").onclick = async () => { const v = await api("/api/audit/verify");
+  $("#actOut").textContent = v.ok ? `Audit chain intact: ${v.entries} entries verified.` : `Audit chain BROKEN at entry ${v.broken_at_seq}.`; };
+
+async function loadVersion() { const p = await api("/api/packs"); $("#ver").textContent = `policy ${p.version} · ${p.regions.length} regions · ${p.industries.length - 1} industries`; }
+loadVersion();
+const m = location.hash.match(/resume\/([\w-]+)/); if (m) api("/api/cases/" + m[1]).then(render).catch(() => {});
+</script>
+</body>
+</html>

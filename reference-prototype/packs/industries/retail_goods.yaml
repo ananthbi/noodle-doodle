@@ -1,0 +1,7 @@
+id: retail_goods
+name: Retail goods
+mcc: ["5999", "5947", "5651"]
+keywords: [candle, candles, clothing, apparel, jewelry, handmade, crafts, boutique, gifts, accessories, soap, pottery, prints, merch]
+base_risk: 10
+extra_checks: []
+integration_preferences: [payment_link, platform_plugin, in_person_qr]

@@ -1,0 +1,22 @@
+id: eu
+name: European Union
+currency: EUR
+risk: 2
+keywords: [eu, europe, germany, berlin, munich, gmbh, france, paris, spain, madrid, italy, milan, netherlands, amsterdam, ireland, dublin]
+base_checks: [identity, sanctions, web_presence]
+segment_checks:
+  sole_prop: [tax_id]
+  smb: [business_registration, vat_number, beneficial_owners]
+  enterprise: [business_registration, vat_number, beneficial_owners, financial_statements]
+prohibited_industries: [weapons]
+restricted_industries: [cbd_nutraceutical]
+limits:
+  tier1_monthly: 4500
+  tier2_monthly: 2200
+documents:
+  identity: National ID card or passport
+  tax_id: National tax identification number
+  business_registration: Commercial register extract (e.g. Handelsregister)
+  vat_number: EU VAT number (validated against VIES)
+  beneficial_owners: UBO register extract (AMLD)
+  financial_statements: Latest annual accounts

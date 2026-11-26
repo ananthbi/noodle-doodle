@@ -1,0 +1,7 @@
+id: travel_ticketing
+name: Travel and ticketing
+mcc: ["4722", "7922"]
+keywords: [travel agency, tours, tour, tickets, ticketing, events, festival, cruises, vacation packages, retreats]
+base_risk: 30
+extra_checks: [refund_policy]
+integration_preferences: [hosted_checkout, payment_link]

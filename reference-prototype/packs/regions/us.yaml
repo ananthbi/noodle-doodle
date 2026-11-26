@@ -1,0 +1,21 @@
+id: us
+name: United States
+currency: USD
+risk: 0
+keywords: [usa, united states, america, texas, austin, chicago, illinois, new york, california, seattle, denver, miami, atlanta, boston]
+base_checks: [identity, sanctions, web_presence]
+segment_checks:
+  sole_prop: [tax_id]
+  smb: [business_registration, tax_id, beneficial_owners]
+  enterprise: [business_registration, tax_id, beneficial_owners, financial_statements]
+prohibited_industries: [weapons]
+restricted_industries: []
+limits:
+  tier1_monthly: 5000
+  tier2_monthly: 2500
+documents:
+  identity: Government-issued photo ID
+  tax_id: SSN or EIN
+  business_registration: Secretary of State filing
+  beneficial_owners: Owners with 25%+ (FinCEN CDD rule)
+  financial_statements: Last 12 months of financial statements

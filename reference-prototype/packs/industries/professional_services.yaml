@@ -1,0 +1,7 @@
+id: professional_services
+name: Professional services
+mcc: ["8999", "7392"]
+keywords: [consulting, consultant, bookkeeping, accounting, design studio, agency, coaching, clients, legal, photography, tutoring, retainer]
+base_risk: 8
+extra_checks: []
+integration_preferences: [invoicing, payment_link]

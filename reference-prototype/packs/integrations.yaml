@@ -1,0 +1,48 @@
+# Integration catalog. The integrate agent ranks these by channel fit, segment fit and industry preference.
+- id: payment_link
+  name: Payment link
+  channels: [social, in_person, website, invoice]
+  segments: [sole_prop, smb]
+  effort: No code
+  time_to_live: "2 minutes"
+  description: Shareable link for social bios, DMs and messages.
+
+- id: in_person_qr
+  name: In-person QR code
+  channels: [in_person]
+  segments: [sole_prop, smb]
+  effort: No code
+  time_to_live: "5 minutes"
+  description: Printable QR code for markets, trucks and counters.
+
+- id: platform_plugin
+  name: E-commerce platform plugin
+  channels: [platform]
+  segments: [sole_prop, smb]
+  effort: Plugin install
+  time_to_live: "15 minutes"
+  description: One-click plugin for hosted store builders.
+
+- id: hosted_checkout
+  name: Hosted checkout
+  channels: [website]
+  segments: [smb, enterprise]
+  effort: Low code
+  time_to_live: "1 day"
+  description: Drop-in checkout button on an existing website.
+
+- id: server_api
+  name: Server API / SDK
+  channels: [api, website]
+  segments: [smb, enterprise]
+  effort: Engineering
+  time_to_live: "1-2 weeks"
+  description: Full orders API with webhooks for custom flows.
+
+- id: invoicing
+  name: Invoicing
+  channels: [invoice]
+  segments: [sole_prop, smb, enterprise]
+  effort: No code
+  time_to_live: "5 minutes"
+  description: Send itemized invoices clients can pay online.
