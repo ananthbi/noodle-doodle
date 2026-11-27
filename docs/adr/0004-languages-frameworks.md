@@ -1,6 +1,6 @@
 # ADR-0004: Languages and frameworks
 
-- **Status:** Proposed · **Date proposed:** 2026-11-26 · **Related:** PRD §8; standards §5, §9
+- **Status:** Accepted (scope: M0–M1) · **Date decided:** 2026-11-26 · **Date proposed:** 2026-11-26 · **Revised:** 2026-11-26 · **Related:** PRD §8; standards §5, §9
 
 ## Context
 Needs: a high-quality merchant UX (streaming chat, accessible forms, reviewer console), typed contracts, strong
@@ -23,3 +23,14 @@ Python dependency management; pnpm for JS. Testing: pytest + Hypothesis + Testco
 
 ## Questions for Balaji
 1. Any preference for showcasing TypeScript end to end instead? (Recommendation stays Python + TS.)
+
+## Revision 2026-11-26 (budget $20/mo, multi-tenancy, US/CA)
+- Pin **Python 3.12** in the services. The prototype's local venv is 3.9; that's irrelevant because the prototype is throwaway.
+- DBOS Transact (ADR-0005) is a Python library, which reinforces option A.
+- Cold-start budget (ADR-0011): keep import time small (lazy imports for heavy SDKs) because services scale to zero.
+
+## Change log
+- 2026-11-26: Consistency only; recommendation unchanged.
+
+## Decision (filled on acceptance)
+Accepted for milestones M0–M1 by Balaji on 2026-11-26, with the recommendation and revisions above, including the defaults in docs/plan/questions.md. Edits Balaji has mentioned but not yet sent may revise this through a superseding ADR.

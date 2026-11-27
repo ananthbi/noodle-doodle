@@ -1,6 +1,6 @@
 # ADR-0009: API, webhook and event standards
 
-- **Status:** Proposed · **Date proposed:** 2026-11-26 · **Related:** standards §5
+- **Status:** Accepted (scope: M0–M1) · **Date decided:** 2026-11-26 · **Date proposed:** 2026-11-26 · **Revised:** 2026-11-26 · **Related:** standards §5
 
 ## Context
 Fintech-grade APIs need predictable semantics for retries, errors, versioning and integrations.
@@ -22,3 +22,13 @@ types are versioned (`com.onboardkit.<entity>.<event>.v1`) with JSON Schemas in 
 
 ## Questions for Balaji
 None. Standard choice.
+
+## Revision 2026-11-26 (budget $20/mo, multi-tenancy, US/CA)
+- **Tenancy (ADR-0016):** for merchant and staff APIs, tenant context comes from the token, never from a client-supplied header or path. Platform-admin APIs live under `/v1/admin/tenants/...`. CloudEvents carry a `tenantid` extension attribute.
+- Spectral rules add: no `tenant_id` in request bodies of tenant-scoped endpoints (prevents mass assignment across tenants).
+
+## Change log
+- 2026-11-26: Gap fill for D3; recommendation unchanged.
+
+## Decision (filled on acceptance)
+Accepted for milestones M0–M1 by Balaji on 2026-11-26, with the recommendation and revisions above, including the defaults in docs/plan/questions.md. Edits Balaji has mentioned but not yet sent may revise this through a superseding ADR.

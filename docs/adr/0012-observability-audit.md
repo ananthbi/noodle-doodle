@@ -1,6 +1,6 @@
 # ADR-0012: Observability and tamper-evident audit
 
-- **Status:** Proposed · **Date proposed:** 2026-11-26 · **Related:** standards §6, §10; PRD G4
+- **Status:** Accepted (scope: M0–M1) · **Date decided:** 2026-11-26 · **Date proposed:** 2026-11-26 · **Revised:** 2026-11-26 · **Related:** standards §6, §10; PRD G4
 
 ## Context
 We need SLO monitoring, agent-step visibility, cost tracking, and an audit trail that proves who decided what under
@@ -20,3 +20,18 @@ on breaks; the anchor hash in object-locked storage (WORM) makes tampering detec
 
 ## Questions for Balaji
 None blocking.
+
+## Revision 2026-11-26 (budget $20/mo, multi-tenancy, US/CA)
+- **At $0:** Grafana Cloud free tier (traces, metrics, logs) + Sentry free tier, both with PII scrubbing. Sampling is tuned to stay within free quotas.
+- **Audit anchoring without S3 Object Lock:** daily chain-head hashes go to an R2 bucket with a retention lock (verify availability) **and** to a public Git tag/release in the public repo. Both are free, and the public anchor makes tampering detectable even by operators.
+- **Per-tenant audit chains**, plus a platform chain for platform-admin actions (ADR-0016).
+
+## Consequences
+- The daily verification job runs on GitHub Actions cron (free) and alerts on any chain break.
+- The audit log is covered by the core DB backups (ADR-0006, R0).
+
+## Change log
+- 2026-11-26: Gap fill for D1/D3; recommendation unchanged.
+
+## Decision (filled on acceptance)
+Accepted for milestones M0–M1 by Balaji on 2026-11-26, with the recommendation and revisions above, including the defaults in docs/plan/questions.md. Edits Balaji has mentioned but not yet sent may revise this through a superseding ADR.

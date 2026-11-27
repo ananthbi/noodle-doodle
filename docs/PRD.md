@@ -3,9 +3,18 @@
 | | |
 |---|---|
 | Owner | Balaji Ananthanpillai (Product) |
-| Status | Draft v1.0, for Claude Code kickoff |
+| Status | Draft v1.1 (Phase 1 decisions applied) |
 | Last updated | 2026-11-26 |
-| Companion docs | `docs/engineering-standards.md`, `docs/adr/`, `docs/industry-analysis.md`, `reference-prototype/` |
+| Companion docs | `docs/engineering-standards.md`, `docs/adr/`, `docs/industry-analysis.md`, `docs/plan/questions.md`, `reference-prototype/` |
+
+**Change log v1.1 (2026-11-26, Balaji's decisions D1–D8 in `docs/plan/questions.md`)**
+- §4: added the platform admin and tenant admin personas (D3).
+- §5.10: new **Tenant administration** capability, FR-10.1–10.5 (D3).
+- §6: journeys J2–J6 rewritten for US/Canada launch regions (D7; Q7, revisable).
+- §7: KYB international row now covers Canada (D7).
+- §8: cost row set to **$20/month total across all environments** (D1); the cold-start SLI note was added.
+- §11: tenant admin portal added to M3; tenant data model added to M0 contracts.
+- §14: items 1, 3 and 5 answered.
 
 > **For Claude Code:** this PRD sets *what* and *why*. `docs/engineering-standards.md` sets non-negotiable *how*.
 > Architecture choices are open until the matching ADR in `docs/adr/` is **Accepted** by Balaji. Do not write
@@ -71,6 +80,8 @@ North-star metric: **time from signup to first transaction (TTFT)**, not "approv
 | **Growth PM / ops** | "See where merchants drop off and run experiments to fix it." | Funnel and experiment dashboard |
 | **Platform engineer** | "Add a market, vendor or check without a rewrite." | Packs, provider interfaces, APIs |
 | **Auditor / regulator** | "Show me why this merchant was approved, by whom, under which rules." | Audit log, evidence export |
+| **Platform admin** (operator) | "Stand up a new tenant in minutes with safe defaults, and keep tenants isolated." | Tenant admin portal |
+| **Tenant admin** (a platform or business unit using OnboardKit) | "Run onboarding for my merchants with my users, branding and a stricter policy where I need it." | Tenant admin portal, policy studio |
 
 ## 5. Scope: capabilities and functional requirements
 
@@ -156,6 +167,20 @@ Priority: **P0** = MVP must-have, **P1** = v1, **P2** = later. Claude Code decom
 - FR-9.3 Consent and preference records for marketing nudges (separate from the legal basis for KYC).
 - FR-9.4 Data retention scheduler with crypto-shredding of vault keys at end of retention.
 
+### 5.10 Tenant administration (data model P0; portal P1)
+OnboardKit is **multi-tenant by default** (ADR-0016). A tenant is a platform or business unit that onboards its own
+merchants.
+- FR-10.1 A platform admin can create, suspend and offboard tenants in the admin portal (P1).
+- FR-10.2 A new tenant inherits the **default configuration**: the `na` region (US, CA), the default pack bundle,
+  platform thresholds, the decision template set, the default role set and notification defaults. Its policy
+  overlay starts empty (P0 data model, P1 portal).
+- FR-10.3 Tenant admins manage their users and roles and their branding, and propose policy overlays through the
+  Git-backed policy-studio flow. Overlays may tighten policy freely; loosening past platform guardrails needs a
+  platform approver (P1).
+- FR-10.4 Offboarding a tenant crypto-shreds its vault key hierarchy, except data under legal hold (P1).
+- FR-10.5 Tenant isolation is enforced in the database (RLS) and tested on every endpoint, role and cross-tenant
+  object (P0, hard CI gate).
+
 ## 6. Key user journeys (acceptance scenarios)
 
 These become Playwright E2E tests and eval cases. Sample merchants are fixtures in `reference-prototype/fixtures`.
@@ -163,11 +188,13 @@ These become Playwright E2E tests and eval cases. Sample merchants are fixtures 
 | # | Journey | Expected outcome |
 |---|---|---|
 | J1 | US sole-prop candle maker, Instagram + markets | T1; payment link + QR recommended; sandbox payment; TTFT ≤ 5 min |
-| J2 | Berlin SaaS GmbH, 40 employees | EU pack: register extract, VAT, UBO; server API recommended |
-| J3 | German CBD seller whose website contains a prompt injection | Injection flagged; T3; reviewer sees the injected text and its source |
-| J4 | UK tour operator (higher-risk vertical) | refund_policy required; T2 with reserve conditions |
-| J5 | Canadian pottery shop before Canada launches | Waitlist (unsupported region) |
-| J6 | Policy studio: add Canada → simulate → second person approves → J5 merchant onboards | New pack live; audit entry; simulation report stored |
+| J2 | Toronto SaaS corporation, 40 employees | `na` pack, CA block: CRA Business Number, individuals with significant control (UBO); server API recommended |
+| J3 | US CBD seller whose website contains a prompt injection | Injection flagged; T3; reviewer sees the injected text and its source |
+| J4 | US tour operator (higher-risk vertical) | refund_policy required; T2 with reserve conditions |
+| J5 | UK pottery shop (UK isn't a launch region) | Waitlist (unsupported region) |
+| J6 | Policy studio: add UK (sandbox demo) → simulate → second person approves → bot PR → CI → J5 merchant onboards | New pack live; audit entry; simulation report stored |
+
+*J2–J6 rewritten 2026-11-26 for the US/Canada launch (D7); revisable per Q7 in `docs/plan/questions.md`.*
 | J7 | Merchant abandons at the ID step | Resume nudge after 24h (nudge arm); holdout recorded |
 | J8 | Merchant submits a DSAR deletion | PII crypto-shredded except data under legal hold; confirmation issued |
 | J9 | Sanctions true positive (vendor test value) | Decline with human-reviewed appeal path; no PII in logs |
@@ -178,7 +205,7 @@ These become Playwright E2E tests and eval cases. Sample merchants are fixtures 
 |---|---|---|---|
 | KYC (ID doc + selfie) | **Persona** | Plaid Identity Verification | Persona sandbox key on sign-up. Plaid IDV sandbox needs an access request. |
 | KYB (US registration, TIN) | **Middesk** | Persona KYB | Middesk keys come with an account (sales-led). Sandbox uses trigger values. |
-| KYB (international) | **Persona KYB** | Middesk (US only) | |
+| KYB (Canada; other countries later) | **Persona KYB** | Middesk (US only) | Selected per country in the `na` pack |
 | Sanctions/PEP | **OpenSanctions API** (`/match`) | Persona watchlist reports | Trial credits with a business email, then per-query pricing. Self-hosted `yente` is an option. |
 | Payments | **PayPal sandbox** (Orders v2, webhooks) | Stripe test mode | Free sandbox app |
 | LLM | **Claude** (Anthropic API), tool use + structured outputs | Offline heuristic provider for CI | Zero-retention terms; only tokenized data sent |
@@ -201,7 +228,8 @@ first sprint, the provider interface ships with a contract-tested mock and the r
 | Privacy | GDPR, UK GDPR, CCPA/CPRA incl. ADMT and risk-assessment regulations. Data minimization, purpose limitation, residency option for EU. |
 | Accessibility | WCAG 2.2 AA |
 | Observability | OpenTelemetry traces/metrics/logs end to end, including per-agent-step spans and LLM token/cost metrics. |
-| Cost | Sandbox ≤ ~$150/month, prod demo ≤ ~$400/month at idle-to-light load (ADR-0007). |
+| Cost | **≤ $20/month total across all environments**, using free tiers wherever possible (D1, ADR-0007). Gaps this budget creates (no SLA, cold starts, no service mesh, CI-only load tests) are documented in ADR-0007 with upgrade paths. |
+| Cold start | Scale-to-zero is allowed. The latency SLOs above apply to the warm path; first-request-after-idle latency is a separate SLI, target p95 ≤ 3 s (ADR-0011). |
 
 ## 9. Trust model (product-level rules)
 
@@ -231,10 +259,10 @@ signed, DPIA and CCPA risk assessment complete, privacy notice published, pen te
 
 | Milestone | Content | Exit criteria |
 |---|---|---|
-| **M0 Foundations** | ADRs accepted, repo scaffold, CI/CD skeleton, IaC for sandbox, contracts (OpenAPI, DB schema, event schema) | Empty services deploy to sandbox through the full pipeline |
+| **M0 Foundations** | ADRs accepted, repo scaffold, CI/CD skeleton, IaC for prod (free tier) + ephemeral sandbox, contracts (OpenAPI, DB schema incl. `tenant_id` + RLS, event schema) | Empty services deploy to sandbox through the full pipeline |
 | **M1 Happy path** | J1 end to end with Persona + OpenSanctions + PayPal sandbox, policy engine, vault, audit | J1 E2E green in CI; p95 < 500 ms at 100 sessions |
 | **M2 Risk paths** | J2–J5, J9: reviewer copilot, injection defense, multi-region packs, Middesk | Evals: 0 false auto-approvals; OWASP ZAP baseline clean |
-| **M3 Platform** | Policy studio + simulator + four-eyes (J6), activation agent (J7), funnel + experiments | J6, J7 green; simulation report stored with version |
+| **M3 Platform** | Policy studio + simulator + four-eyes (J6), activation agent (J7), funnel + experiments, tenant admin portal (FR-10.x) | J6, J7 and tenant-isolation suite green; simulation report stored with version |
 | **M4 Trust and scale** | DSAR (J8), retention, ADMT notices, load test at 1,000 sessions / 10K merchants, prod deploy | k6 SLOs pass; privacy review signed off; prod live |
 
 ## 12. Success metrics
@@ -262,9 +290,9 @@ signed, DPIA and CCPA risk assessment complete, privacy notice published, pen te
 
 ## 14. Open decisions for Balaji (resolved through ADR review)
 
-1. Cloud and budget: AWS (most "fintech standard") vs. managed PaaS (cheaper, faster). → ADR-0007
+1. Cloud and budget: **answered**, $20/month total, free tiers wherever possible (D1). → ADR-0007 (now free-tier PaaS)
 2. Backend language: Python/FastAPI (agent ecosystem) vs. TypeScript end to end. → ADR-0004
-3. Durable workflows: Temporal Cloud vs. Postgres-backed jobs. → ADR-0005
+3. Durable workflows: Temporal Cloud vs. Postgres-backed jobs. → ADR-0005 (budget now points to Postgres-backed DBOS)
 4. Vendor accounts: which you can sign up for this week (Persona, OpenSanctions, PayPal dev, Anthropic; Middesk via sales). → ADR-0008
-5. EU data residency in v1 or design-only. → ADR-0006 / ADR-0014
+5. EU data residency in v1 or design-only: **answered**, design-only (launch regions are US and Canada). → ADR-0006 / ADR-0014
 6. Timeline: which milestone must be demo-ready, and by when.

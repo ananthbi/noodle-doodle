@@ -1,6 +1,6 @@
 # ADR-0011: Latency budget and async agent architecture
 
-- **Status:** Proposed · **Date proposed:** 2026-11-26 · **Related:** PRD §8; standards §8
+- **Status:** Accepted (scope: M0–M1) · **Date decided:** 2026-11-26 · **Date proposed:** 2026-11-26 · **Revised:** 2026-11-26 · **Related:** PRD §8; standards §8
 
 ## Context
 Requirement: API responses < 500 ms. LLM calls typically take 1–10 s and vendor checks seconds to hours, so a literal
@@ -25,3 +25,17 @@ sized accordingly, prompt caching, and offline fallback under provider throttlin
 
 ## Questions for Balaji
 1. Confirm the SLO interpretation above (sync APIs < 500 ms; agent responses streamed) is what you intend.
+
+## Revision 2026-11-26 (budget $20/mo, multi-tenancy, US/CA)
+- **SLO wording (cold starts at $20/month):** the sync API p95 < 500 ms / p99 < 1 s SLO applies to the **warm path**. **Cold-start latency is a separate SLI** (target p95 ≤ 3 s for the first request after idle), measured and reported on its own. (Answers question 1, with that refinement.)
+- **Expected latencies** (co-located region; verify in the M0 spike): warm sync p95 ~50–150 ms; first request after idle ~0.5–1.5 s with `api`/`vault` kept warm (~1.5–3.5 s if everything scales to zero); first LLM token ~1.5 s warm, ~2–3 s cold.
+- **Demo mode:** a scheduled warmer before planned demos.
+- **Capacity evidence:** k6 at 1,000 sessions runs against the ephemeral CI stack (ADR-0007). That proves the design and code paths, not prod capacity, and the reports say so.
+- LLM capacity at peak (~50 turns/s) is a design target. The $20 budget caps real spend, so load tests use the offline provider and a latency-injecting mock.
+- Policy simulations run on the worker (ADR-0003), outside the sync latency budget.
+
+## Change log
+- 2026-11-26: Gap fill for D1; recommendation unchanged.
+
+## Decision (filled on acceptance)
+Accepted for milestones M0–M1 by Balaji on 2026-11-26, with the recommendation and revisions above, including the defaults in docs/plan/questions.md. Edits Balaji has mentioned but not yet sent may revise this through a superseding ADR.

@@ -1,6 +1,6 @@
 # ADR-0008: Verification, payment and LLM vendors
 
-- **Status:** Proposed · **Date proposed:** 2026-11-26 · **Related:** PRD §7; FR-2.x, FR-5.x
+- **Status:** Accepted (scope: M0–M1) · **Date decided:** 2026-11-26 · **Date proposed:** 2026-11-26 · **Revised:** 2026-11-26 · **Related:** PRD §7; FR-2.x, FR-5.x
 
 ## Context
 The build must use real KYC/KYB/sanctions vendors (sandbox first), plus a payments sandbox and an LLM. Access models
@@ -26,3 +26,16 @@ Every vendor sits behind a provider interface with a contract-tested mock, so th
 ## Questions for Balaji
 1. Can you create accounts this week: Persona, OpenSanctions (business email), PayPal Developer, Anthropic, Postmark?
 2. Do you want to request Middesk access via sales (it strengthens the US KYB story), or start with Persona KYB only?
+
+## Revision 2026-11-26 (budget $20/mo, multi-tenancy, US/CA)
+- **Regions US/CA only (D7):** KYB for the US = Middesk (Persona KYB until sales access lands); KYB for **Canada = Persona KYB** (CRA Business Number, individuals with significant control). Set per country in the `na` pack (`kyb_provider`, ADR-0002).
+- **Budget (D1):** every vendor runs in its free sandbox. OpenSanctions uses trial credits plus a contract-tested mock for CI and load tests; per-query cost is tracked in the cost report. Claude API spend is capped hard in the console (~$6–8/month), with a small model for intake, prompt caching and the offline provider in CI.
+- **Email:** Resend free tier is the default (Postmark free tier as the alternate); both are free at demo volume.
+- **Zero data retention:** needs an agreement with Anthropic. Until it's signed, only synthetic data and test identities are sent (D8).
+- **Sanctions thresholds:** `review_min_score` and `auto_decline_min_score` are configured per pack (ADR-0001, D6).
+
+## Change log
+- 2026-11-26: Gap fill for D1/D7; recommendations unchanged except email default (Resend, by cost parity).
+
+## Decision (filled on acceptance)
+Accepted for milestones M0–M1 by Balaji on 2026-11-26, with the recommendation and revisions above, including the defaults in docs/plan/questions.md. Edits Balaji has mentioned but not yet sent may revise this through a superseding ADR.
