@@ -51,7 +51,7 @@ COPY --from=builder /app/.venv /app/.venv
 # Alembic project for the vault DB (alembic.ini + migrations).
 COPY services/vault /app/services/vault
 COPY --chmod=0555 infra/docker/migrate.sh /app/infra/docker/migrate.sh
-COPY --chmod=0444 infra/docker/healthcheck.py /app/infra/docker/healthcheck.py
+COPY --chmod=0555 infra/docker/healthcheck.py /app/infra/docker/healthcheck.py
 
 ENV PATH="/app/.venv/bin:${PATH}" \
     PYTHONDONTWRITEBYTECODE=1 \

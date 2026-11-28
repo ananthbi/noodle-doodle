@@ -47,7 +47,7 @@ WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
 # Synthetic offline fixtures. Served only when FETCHER_FIXTURES is set (ENV=local|test).
 COPY reference-prototype/fixtures/sites.json /app/fixtures/sites.json
-COPY --chmod=0444 infra/docker/healthcheck.py /app/infra/docker/healthcheck.py
+COPY --chmod=0555 infra/docker/healthcheck.py /app/infra/docker/healthcheck.py
 
 ENV PATH="/app/.venv/bin:${PATH}" \
     PYTHONDONTWRITEBYTECODE=1 \

@@ -54,7 +54,7 @@ COPY packs /app/packs
 COPY tenants /app/tenants
 # Pack JSON Schemas: onboardkit_policy.load_bundle walks up from PACKS_DIR to packages/contracts/packs.
 COPY packages/contracts/packs /app/packages/contracts/packs
-COPY --chmod=0444 infra/docker/healthcheck.py /app/infra/docker/healthcheck.py
+COPY --chmod=0555 infra/docker/healthcheck.py /app/infra/docker/healthcheck.py
 
 ENV PATH="/app/.venv/bin:${PATH}" \
     PYTHONDONTWRITEBYTECODE=1 \

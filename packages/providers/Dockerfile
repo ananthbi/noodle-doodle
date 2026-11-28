@@ -46,7 +46,7 @@ RUN groupadd --system --gid 10001 app \
  && useradd --system --uid 10001 --gid app --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin app
 WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
-COPY --chmod=0444 infra/docker/healthcheck.py /app/infra/docker/healthcheck.py
+COPY --chmod=0555 infra/docker/healthcheck.py /app/infra/docker/healthcheck.py
 
 ENV PATH="/app/.venv/bin:${PATH}" \
     PYTHONDONTWRITEBYTECODE=1 \
