@@ -11,8 +11,8 @@
 # sessionBearer scheme and never printed. Report: tests/contract/reports/junit-*.xml.
 set -euo pipefail
 
-SCHEMATHESIS_VERSION="${SCHEMATHESIS_VERSION:-4.34.4}"
-HTTPX_VERSION="${HTTPX_VERSION:-0.29.0}"
+SCHEMATHESIS_VERSION="${SCHEMATHESIS_VERSION:-4.33.4}"
+HTTPX_VERSION="${HTTPX_VERSION:-0.28.1}"
 UV="${UV:-uv}"
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
@@ -25,12 +25,22 @@ st_args=(schemathesis --config-file "$here/schemathesis.toml" run packages/contr
   --report junit --report-dir "$report_dir")
 
 if [[ "${1:-}" == "--memory" ]]; then
-  # Needs the workspace env (onboardkit_api). Session JWTs use the dev SESSION_JWT_SECRET, so a token minted in
-  # another process is accepted by the app Schemathesis loads; in-process api logs go to stdout before the token.
+  # Serve memory_app (in-memory fakes) on a local port, then run the same URL-mode suite as CI. Session JWTs
+  # use the dev SESSION_JWT_SECRET. (Schemathesis 4.33.x has no in-process --app option.)
   export ENV=test
-  SESSION_TOKEN="$("$UV" run python "$here/mint_token.py" --memory | tail -n 1)"
+  port="${MEMORY_PORT:-18765}"
+  "$UV" run uvicorn memory_app:app --app-dir "$here" --host 127.0.0.1 --port "$port" --log-level warning &
+  server_pid=$!
+  trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+  for _ in $(seq 1 50); do
+    curl --silent --fail "http://127.0.0.1:${port}/healthz" > /dev/null && break
+    sleep 0.2
+  done
+  API_URL="http://127.0.0.1:${port}"
+  SESSION_TOKEN="$("$UV" run --no-project --with "httpx==$HTTPX_VERSION" python "$here/mint_token.py" "$API_URL")"
   export SESSION_TOKEN
-  exec "$UV" run --with "schemathesis==$SCHEMATHESIS_VERSION" "${st_args[@]}" --app memory_app:app --url http://api.test
+  "$UV" run --no-project --with "schemathesis==$SCHEMATHESIS_VERSION" "${st_args[@]}" --url "$API_URL"
+  exit $?
 fi
 
 API_URL="${API_URL:-http://localhost:8000}"

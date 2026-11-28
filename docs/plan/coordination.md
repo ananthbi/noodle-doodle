@@ -545,7 +545,7 @@ audit chain verifies (40 entries). Bugs it found, and the fixes made in the owni
   < 1 %. Session starts are staggered over 20 s with 1 s think time. A zero-spread burst of 100 simultaneous
   POSTs measured p95 ~1.1 s locally on one api process (DB pool 10 + DBOS enqueue) versus ~22 ms staggered;
   Core/API may want to look at pool sizing before claiming burst capacity.
-- `tests/contract`: Schemathesis 4.34.4 (`run.sh`, `schemathesis.toml`, `mint_token.py`, `memory_app.py`);
+- `tests/contract`: Schemathesis 4.33.4 (`run.sh`, `schemathesis.toml`, `mint_token.py`, `memory_app.py`);
   `make contract` (running api) and `make contract-memory` (in-process fakes). 640 generated cases pass in both
   modes locally.
 - `.github/workflows/e2e.yml` now runs audit verify, k6, Schemathesis and the log PII check after Playwright and
