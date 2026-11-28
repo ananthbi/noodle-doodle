@@ -1,0 +1,30 @@
+# Build context is the repo root (uv workspace lockfile lives there). Keep it small and secret-free.
+.git
+.github
+.claude
+.env
+.env.*
+!.env.example
+**/.venv
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/.hypothesis
+**/node_modules
+**/.next
+**/coverage
+**/playwright-report
+**/test-results
+docs
+tests
+evals
+sbom
+# The fetcher image copies reference-prototype/fixtures explicitly; nothing else from the prototype ships.
+reference-prototype/onboardkit
+reference-prototype/web
+reference-prototype/tests
+reference-prototype/docs
+reference-prototype/packs
+reference-prototype/proposals

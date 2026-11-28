@@ -1,0 +1,122 @@
+# Ephemeral sandbox (ADR-0007): every push to main/sandbox brings the full stack up in Docker Compose on the
+# runner, then runs smoke, Playwright journeys, the k6 SLO gate and OWASP ZAP. Results are labeled as
+# "CI runner", not cloud infra (ADR-0007 gap table). Any failure blocks promotion.
+name: e2e
+
+on:
+  push:
+    branches: [main, sandbox]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: "24"
+  PNPM_VERSION: "9.15.0"
+  E2E_BASE_URL: http://localhost:3000
+  API_URL: http://localhost:8000
+
+jobs:
+  journeys:
+    name: compose stack -> smoke, Playwright, k6, ZAP
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Start stack (build + wait for health)
+        run: make dev
+
+      - name: Smoke (/healthz on every service)
+        run: |
+          for port in 8000 8100 8200 8300 8900 3000; do
+            curl --fail --silent --show-error --max-time 5 "http://localhost:${port}/healthz" > /dev/null
+            echo "ok :${port}/healthz"
+          done
+          curl --fail --silent --show-error --max-time 5 "http://localhost:8000/readyz" > /dev/null
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: tests/e2e/pnpm-lock.yaml
+
+      - name: Playwright journeys (J1 for M1)
+        run: |
+          make e2e-install PNPM=pnpm PLAYWRIGHT_INSTALL_FLAGS=--with-deps
+          make e2e PNPM=pnpm
+
+      - name: Audit chain verifies after J1 (default tenant)
+        run: make audit-verify
+
+      - uses: grafana/setup-k6-action@c47136d33d365efbeb9ae7266908b5dcf98cdece # v1.3.0
+      - name: k6 smoke (100 sessions; SLO gate p95 < 500 ms on sync endpoints)
+        run: make load
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.10"
+          python-version: "3.12"
+          enable-cache: false
+      - name: Schemathesis contract run (api vs packages/contracts/openapi.yaml)
+        run: make contract
+
+      - name: No PII sentinels in application service logs (J1 + k6 inputs)
+        run: make logs-pii-check
+
+      - name: OWASP ZAP baseline (web)
+        uses: zaproxy/action-baseline@de8ad967d3548d44ef623df22cf95c3b0baf8b25 # v0.15.0
+        with:
+          target: ${{ env.E2E_BASE_URL }}
+          cmd_options: -I
+          allow_issue_writing: false
+          fail_action: true
+          artifact_name: zap-baseline-web
+
+      - name: OWASP ZAP API scan (OpenAPI contract)
+        uses: zaproxy/action-api-scan@5158fe4d9d8fcc75ea204db81317cce7f9e5453d # v0.10.0
+        with:
+          target: /zap/wrk/packages/contracts/openapi.yaml
+          format: openapi
+          cmd_options: -I -O ${{ env.API_URL }}
+          allow_issue_writing: false
+          fail_action: true
+          artifact_name: zap-api-scan
+
+      - name: Collect compose state and logs
+        if: always()
+        run: |
+          mkdir -p reports
+          docker compose ps --all > reports/compose-ps.txt 2>&1 || true
+          docker compose logs --no-color --timestamps > reports/compose-logs.txt 2>&1 || true
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-reports
+          path: |
+            reports/
+            tests/e2e/playwright-report/
+            tests/e2e/test-results/
+            tests/load/results/
+            tests/contract/reports/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Tear down
+        if: always()
+        run: docker compose down --volumes --remove-orphans

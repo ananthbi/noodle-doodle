@@ -1,0 +1,47 @@
+# Fly.io app: worker (DBOS durable workflows). ADR-0005/0007: scale to zero, NO public IPs.
+# Wake design (ADR-0005): api calls the worker's Flycast health/wake endpoint on enqueue, which makes fly-proxy
+# start a stopped machine; a scheduled wake every 15 minutes covers durable sleeps/timeouts (follow-up, see
+# infra/README.md). DBOS recovers pending workflows on start, so stopping is safe.
+app = "onboardkit-worker"
+primary_region = "iad"
+kill_signal = "SIGTERM"
+kill_timeout = "60s" # let in-flight steps checkpoint before shutdown
+
+[env]
+  # Fail-closed default: deploy.yml overrides with --env ENV=sandbox|prod. Never local/test on Fly (the
+  # services also refuse ENV=local|test when FLY_APP_NAME is set).
+  ENV = "prod"
+  # Secrets via `fly secrets`: DATABASE_URL, REDIS_URL, VAULT_INTERNAL_SECRET, FETCHER_INTERNAL_SECRET,
+  # ANTHROPIC_API_KEY,
+  # PERSONA_API_KEY, OPENSANCTIONS_API_KEY, PAYPAL_*.
+  PORT = "8300"
+  HOST = "::"
+  PACKS_DIR = "/app/packs"
+  TENANTS_DIR = "/app/tenants"
+  # VAULT_URL / FETCHER_URL are set by deploy.yml from FLY_APP_PREFIX (Flycast hostnames differ per env).
+  LLM_PROVIDER = "offline"
+  ANTHROPIC_MODEL = "claude-haiku-5-5"
+  VENDOR_MODE = "sandbox"
+
+[http_service]
+  internal_port = 8300
+  force_https = false # Flycast only; no public edge.
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [http_service.concurrency]
+    type = "requests"
+    soft_limit = 20
+    hard_limit = 50
+
+  [[http_service.checks]]
+    grace_period = "30s"
+    interval = "30s"
+    timeout = "3s"
+    method = "GET"
+    path = "/healthz"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb" # agents + DBOS; revisit after the M1 load smoke

@@ -1,0 +1,25 @@
+# Required reviewers (standards §2 "CODEOWNERS for packs/, infra/, services/vault/, docs/adr/").
+# Branch protection on main and sandbox must enable "Require review from Code Owners" (infra/README.md).
+# Later rules win, so the catch-all comes first.
+
+*                         @ananthbi
+
+# Policy packs and tenant overlays: decisions change here (ADR-0002, ADR-0016)
+/packs/                   @ananthbi
+/tenants/                 @ananthbi
+
+# Infrastructure, pipelines and supply chain (ADR-0007, ADR-0013)
+/infra/                   @ananthbi
+/.github/                 @ananthbi
+/docker-compose.yml       @ananthbi
+Dockerfile                @ananthbi
+/.gitleaks.toml           @ananthbi
+
+# PII vault trust boundary (ADR-0006)
+/services/vault/          @ananthbi
+
+# Contracts and data model (spec-first; schema changes need privacy review)
+/packages/contracts/      @ananthbi
+
+# Architecture decisions
+/docs/adr/                @ananthbi

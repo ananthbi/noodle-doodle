@@ -1,0 +1,75 @@
+# Nightly jobs (ADR-0013 "Nightly"; standards §1, §6).
+#   - audit-chain verify: PLACEHOLDER until the verifier (B-1) and a sandbox DB reachable via OIDC exist.
+#   - dependency audit: OSV-Scanner + pip-audit + pnpm audit on the lockfiles (catches CVEs published after merge).
+# Follow-ups (tracked in infra/README.md): drift detection, ZAP full scan, eval regression on the latest model.
+name: nightly
+
+on:
+  schedule:
+    - cron: "17 6 * * *" # 06:17 UTC daily
+  workflow_dispatch:
+
+permissions: {}
+
+env:
+  UV_VERSION: "0.13.10"
+  PYTHON_VERSION: "3.12"
+  NODE_VERSION: "24"
+  PNPM_VERSION: "9.15.0"
+  PIP_AUDIT_VERSION: "2.10.1"
+
+jobs:
+  audit-chain-verify:
+    name: audit hash chain verify (placeholder)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify tenant + platform audit chains
+        run: |
+          # Target design (ADR-0012): connect to each persistent environment's core DB with a read-only role
+          # (credentials from the environment's secret store, fetched via OIDC), run
+          #   uv run python -m onboardkit_core.audit verify --all-tenants
+          # and page on any break. The sandbox is ephemeral today (ADR-0007), so e2e.yml verifies the chain
+          # inside the compose stack instead. This job only reports status until a persistent env exists.
+          echo "::notice title=Audit chain verify::Placeholder. No persistent environment yet; chain verification runs in the J1 E2E suite (e2e.yml)."
+
+  dependency-audit:
+    name: dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+        with:
+          scan-args: |-
+            --recursive
+            --x-exclude=reference-prototype
+            ./
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: pip-audit (runtime dependencies from uv.lock)
+        if: always()
+        run: |
+          uv export --frozen --all-packages --no-dev --no-emit-workspace --format requirements-txt > requirements-audit.txt
+          uvx --from "pip-audit==${PIP_AUDIT_VERSION}" pip-audit --requirement requirements-audit.txt --require-hashes --disable-pip --strict
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: pnpm audit (web, production deps)
+        if: always()
+        working-directory: apps/web
+        run: pnpm audit --prod --audit-level high

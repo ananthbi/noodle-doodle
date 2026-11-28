@@ -1,0 +1,24 @@
+# gitleaks configuration (standards §1 "CI: gitleaks"). Extends the upstream default rules.
+# The allowlist covers ONLY the documented local-dev placeholders (they are dummy values by construction:
+# "...-not-a-secret", "dev-...-change-me-000...", the all-zero DEV_KEK_B64). Never add real-looking values here.
+title = "OnboardKit gitleaks config"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Local-dev / CI placeholder credentials (dummy by construction)"
+regexTarget = "match"
+regexes = [
+  '''localdev-[a-z-]*not-a-secret''',
+  '''ci-[a-z-]*not-a-secret[0-9-]*''',
+  '''dev-[a-z]+-secret-change-me-0+''',
+  '''A{43}=''',
+]
+
+[[allowlists]]
+description = "Lockfiles contain integrity hashes, not secrets"
+paths = [
+  '''(^|/)uv\.lock$''',
+  '''(^|/)pnpm-lock\.yaml$''',
+]

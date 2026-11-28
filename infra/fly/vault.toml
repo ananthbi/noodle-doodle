@@ -1,0 +1,49 @@
+# Fly.io app: vault (PII vault, internal only). ADR-0003/0006/0007: always-on, min 1 machine, NO public IPs.
+# Reachable only from api/worker over the encrypted private network (6PN) via Flycast:
+#   http://<prefix>-vault.flycast:8100   (allocate with: fly ips allocate-v6 --private -a <prefix>-vault)
+# deploy.yml passes --no-public-ips --flycast. Callers authenticate with the internal HS256 token
+# (VAULT_INTERNAL_SECRET, held only by api/worker/vault); app-level mTLS at this boundary is a tracked hardening item (ADR-0003).
+app = "onboardkit-vault"
+primary_region = "iad"
+kill_signal = "SIGTERM"
+kill_timeout = "30s"
+
+[deploy]
+  # Vault DB migrations as the vault owner role (MIGRATIONS_VAULT_DATABASE_URL secret).
+  release_command = "/app/infra/docker/migrate.sh /app/services/vault"
+  release_command_timeout = "5m"
+  strategy = "rolling"
+
+[env]
+  # Fail-closed default: deploy.yml overrides with --env ENV=sandbox|prod. Never local/test on Fly (the
+  # services also refuse ENV=local|test when FLY_APP_NAME is set).
+  ENV = "prod"
+  # Secrets via `fly secrets` only: VAULT_DATABASE_URL, MIGRATIONS_VAULT_DATABASE_URL, VAULT_INTERNAL_SECRET,
+  # KMS credentials for the KEK adapter, vendor keys used by detokenize-and-forward. DEV_KEK_B64 is never set
+  # outside local/test.
+  PORT = "8100"
+  HOST = "::"
+  VENDOR_MODE = "sandbox"
+
+[http_service]
+  internal_port = 8100
+  force_https = false # Flycast traffic stays inside the WireGuard 6PN; there is no public edge.
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [http_service.concurrency]
+    type = "requests"
+    soft_limit = 50
+    hard_limit = 100
+
+  [[http_service.checks]]
+    grace_period = "20s"
+    interval = "15s"
+    timeout = "3s"
+    method = "GET"
+    path = "/healthz"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

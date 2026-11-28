@@ -1,0 +1,40 @@
+# Fly.io app: fetcher (untrusted web egress, internal only). ADR-0003/0007: scale to zero, NO public IPs,
+# no secrets except its own FETCHER_INTERNAL_SECRET (never the vault key), no DB, no vault. Called only by worker via Flycast:
+#   http://<prefix>-fetcher.flycast:8200
+# SSRF defenses live in the app (private/loopback/link-local/metadata IPs blocked, resolved IP pinned,
+# redirect/size/time caps). Fly has no per-app egress firewall: see the gap table in infra/README.md.
+app = "onboardkit-fetcher"
+primary_region = "iad"
+kill_signal = "SIGTERM"
+kill_timeout = "10s"
+
+[env]
+  # Fail-closed default: deploy.yml overrides with --env ENV=sandbox|prod. Never local/test on Fly (the
+  # services also refuse ENV=local|test when FLY_APP_NAME is set).
+  ENV = "prod"
+  PORT = "8200"
+  HOST = "::"
+  # FETCHER_FIXTURES is deliberately NOT set: fixture mode is local/test only.
+
+[http_service]
+  internal_port = 8200
+  force_https = false # Flycast only; no public edge.
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [http_service.concurrency]
+    type = "requests"
+    soft_limit = 20
+    hard_limit = 40
+
+  [[http_service.checks]]
+    grace_period = "15s"
+    interval = "30s"
+    timeout = "3s"
+    method = "GET"
+    path = "/healthz"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

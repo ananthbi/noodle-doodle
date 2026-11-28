@@ -1,0 +1,265 @@
+# OnboardKit local stack (standards §1, ADR-0007: local = dev = Docker Compose).
+#   make dev            # docker compose up --build --wait
+#   make down           # stop and remove volumes
+# Defaults mirror .env.example (dummy values only). A local .env overrides any ${VAR:-default} below.
+# Every service uses synthetic data, offline LLM and mock vendors by default. Never point this at real PII.
+name: onboardkit
+
+x-hardening: &hardening
+  restart: unless-stopped
+  read_only: true
+  tmpfs:
+    - /tmp
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
+x-otel-endpoint: &otel-endpoint ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4318}
+
+# Env shared by api, worker and the core migrate job. The vault DB URL and KEK are deliberately absent.
+x-core-env: &core-env
+  ENV: ${ENV:-local}
+  DATABASE_URL: postgresql+asyncpg://onboardkit_app:${ONBOARDKIT_APP_PASSWORD:-localdev-not-a-secret}@postgres:5432/onboardkit
+  REDIS_URL: redis://redis:6379/0
+  VAULT_URL: http://vault:8100
+  FETCHER_URL: http://fetcher:8200
+  # Key for aud=vault internal tokens (api, worker, vault). The fetcher key is worker-only (below).
+  VAULT_INTERNAL_SECRET: ${VAULT_INTERNAL_SECRET:-dev-vault-internal-secret-change-me-00000000}
+  SESSION_JWT_SECRET: ${SESSION_JWT_SECRET:-dev-session-secret-change-me-00000000000000000}
+  OIDC_ISSUER: ${OIDC_ISSUER:-http://localhost:8000/dev-oidc}
+  OIDC_AUDIENCE: ${OIDC_AUDIENCE:-onboardkit-api}
+  VENDOR_MODE: ${VENDOR_MODE:-mock}
+  MOCK_VENDOR_URL: http://mockserver:8900
+  # Browser-facing base for hosted vendor flows / approve links in mock mode.
+  MOCK_VENDOR_PUBLIC_URL: http://localhost:8900
+  PERSONA_API_KEY: ${PERSONA_API_KEY:-}
+  OPENSANCTIONS_API_KEY: ${OPENSANCTIONS_API_KEY:-}
+  PAYPAL_CLIENT_ID: ${PAYPAL_CLIENT_ID:-}
+  PAYPAL_CLIENT_SECRET: ${PAYPAL_CLIENT_SECRET:-}
+  PAYPAL_WEBHOOK_ID: ${PAYPAL_WEBHOOK_ID:-}
+  PACKS_DIR: /app/packs
+  TENANTS_DIR: /app/tenants
+  WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
+  OTEL_EXPORTER_OTLP_ENDPOINT: *otel-endpoint
+
+services:
+  # ------------------------------------------------------------------ data stores
+  postgres:
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-localdev-postgres-not-a-secret}
+      POSTGRES_DB: postgres
+      # Consumed by infra/postgres/init/10-roles-and-databases.sh on first start (empty volume only).
+      ONBOARDKIT_OWNER_PASSWORD: ${ONBOARDKIT_OWNER_PASSWORD:-localdev-owner-not-a-secret}
+      ONBOARDKIT_APP_PASSWORD: ${ONBOARDKIT_APP_PASSWORD:-localdev-not-a-secret}
+      ONBOARDKIT_PLATFORM_PASSWORD: ${ONBOARDKIT_PLATFORM_PASSWORD:-localdev-platform-not-a-secret}
+      ONBOARDKIT_VAULT_OWNER_PASSWORD: ${ONBOARDKIT_VAULT_OWNER_PASSWORD:-localdev-vault-owner-not-a-secret}
+      ONBOARDKIT_VAULT_APP_PASSWORD: ${ONBOARDKIT_VAULT_APP_PASSWORD:-localdev-not-a-secret}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      # TCP probe: the entrypoint's init-time server listens on the socket only, so this turns
+      # healthy only after init scripts have created the databases.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "onboardkit"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [backend]
+
+  redis:
+    image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [backend]
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.140.0@sha256:ffc818ee108d0b934fd14207fd87ff247c9b64f344ed349d0b66c166c18a2312
+    restart: unless-stopped
+    command: ["--config=/etc/otelcol/collector.yaml"]
+    volumes:
+      - ./infra/otel/collector.yaml:/etc/otelcol/collector.yaml:ro
+    networks: [backend]
+
+  # ------------------------------------------------------------------ one-shot migrations
+  migrate:
+    image: onboardkit/api:local
+    build:
+      context: .
+      dockerfile: services/api/Dockerfile
+    command: ["/app/infra/docker/migrate.sh", "/app/packages/core"]
+    restart: "no"
+    environment:
+      <<: *core-env
+      MIGRATIONS_DATABASE_URL: postgresql+asyncpg://onboardkit_owner:${ONBOARDKIT_OWNER_PASSWORD:-localdev-owner-not-a-secret}@postgres:5432/onboardkit
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [backend]
+
+  vault-migrate:
+    image: onboardkit/vault:local
+    build:
+      context: .
+      dockerfile: services/vault/Dockerfile
+    command: ["/app/infra/docker/migrate.sh", "/app/services/vault"]
+    restart: "no"
+    environment:
+      ENV: ${ENV:-local}
+      VAULT_DATABASE_URL: postgresql+asyncpg://onboardkit_vault_app:${ONBOARDKIT_VAULT_APP_PASSWORD:-localdev-not-a-secret}@postgres:5432/onboardkit_vault
+      MIGRATIONS_VAULT_DATABASE_URL: postgresql+asyncpg://onboardkit_vault_owner:${ONBOARDKIT_VAULT_OWNER_PASSWORD:-localdev-vault-owner-not-a-secret}@postgres:5432/onboardkit_vault
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [backend]
+
+  # ------------------------------------------------------------------ services
+  mockserver:
+    <<: *hardening
+    image: onboardkit/mockserver:local
+    build:
+      context: .
+      dockerfile: packages/providers/Dockerfile
+    environment:
+      ENV: ${ENV:-local}
+      # Base for the signed vendor webhooks the mock fires (POST {base}/{vendor}).
+      API_WEBHOOK_URL: http://api:8000/v1/webhooks
+      # Browser-reachable base for hosted vendor flows (e.g. the KYC inquiry action_url).
+      MOCK_VENDOR_PUBLIC_URL: http://localhost:8900
+      PAYPAL_WEBHOOK_ID: ${PAYPAL_WEBHOOK_ID:-}
+      OTEL_EXPORTER_OTLP_ENDPOINT: *otel-endpoint
+      OTEL_SERVICE_NAME: mockserver
+    ports:
+      - "127.0.0.1:8900:8900"
+    networks: [backend]
+
+  vault:
+    <<: *hardening
+    image: onboardkit/vault:local
+    build:
+      context: .
+      dockerfile: services/vault/Dockerfile
+    environment:
+      ENV: ${ENV:-local}
+      VAULT_DATABASE_URL: postgresql+asyncpg://onboardkit_vault_app:${ONBOARDKIT_VAULT_APP_PASSWORD:-localdev-not-a-secret}@postgres:5432/onboardkit_vault
+      VAULT_INTERNAL_SECRET: ${VAULT_INTERNAL_SECRET:-dev-vault-internal-secret-change-me-00000000}
+      DEV_KEK_B64: ${DEV_KEK_B64:-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=}
+      VENDOR_MODE: ${VENDOR_MODE:-mock}
+      MOCK_VENDOR_URL: http://mockserver:8900
+      PERSONA_API_KEY: ${PERSONA_API_KEY:-}
+      OPENSANCTIONS_API_KEY: ${OPENSANCTIONS_API_KEY:-}
+      OTEL_EXPORTER_OTLP_ENDPOINT: *otel-endpoint
+      OTEL_SERVICE_NAME: vault
+    ports:
+      - "127.0.0.1:8100:8100"
+    depends_on:
+      vault-migrate:
+        condition: service_completed_successfully
+    networks: [backend]
+
+  fetcher:
+    <<: *hardening
+    image: onboardkit/fetcher:local
+    build:
+      context: .
+      dockerfile: services/fetcher/Dockerfile
+    environment:
+      ENV: ${ENV:-local}
+      # Its own key only: the fetcher never holds VAULT_INTERNAL_SECRET (ADR-0003).
+      FETCHER_INTERNAL_SECRET: ${FETCHER_INTERNAL_SECRET:-dev-fetcher-internal-secret-change-me-000000}
+      # Offline fixture mode (synthetic sites, no internet egress). local/test only.
+      FETCHER_FIXTURES: /app/fixtures/sites.json
+      OTEL_EXPORTER_OTLP_ENDPOINT: *otel-endpoint
+      OTEL_SERVICE_NAME: fetcher
+    ports:
+      - "127.0.0.1:8200:8200"
+    networks: [backend]
+
+  api:
+    <<: *hardening
+    image: onboardkit/api:local
+    build:
+      context: .
+      dockerfile: services/api/Dockerfile
+    environment:
+      <<: *core-env
+      OTEL_SERVICE_NAME: api
+      # BYPASSRLS login used only by /v1/admin/tenants (every use is audited); see coordination.md.
+      PLATFORM_DATABASE_URL: postgresql+asyncpg://onboardkit_platform:${ONBOARDKIT_PLATFORM_PASSWORD:-localdev-platform-not-a-secret}@postgres:5432/onboardkit
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      vault:
+        condition: service_healthy
+    networks: [backend, edge]
+
+  worker:
+    <<: *hardening
+    image: onboardkit/worker:local
+    build:
+      context: .
+      dockerfile: services/worker/Dockerfile
+    environment:
+      <<: *core-env
+      FETCHER_INTERNAL_SECRET: ${FETCHER_INTERNAL_SECRET:-dev-fetcher-internal-secret-change-me-000000}
+      LLM_PROVIDER: ${LLM_PROVIDER:-offline}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-haiku-5-5}
+      OTEL_SERVICE_NAME: worker
+    ports:
+      - "127.0.0.1:8300:8300"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      vault:
+        condition: service_healthy
+      fetcher:
+        condition: service_healthy
+      mockserver:
+        condition: service_healthy
+    networks: [backend]
+
+  web:
+    <<: *hardening
+    image: onboardkit/web:local
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    tmpfs:
+      - /tmp
+      - /app/.next/cache:uid=1000,gid=1000
+    environment:
+      # Browser-facing API origin, read per request by apps/web/src/lib/config.ts (also used in the CSP).
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    networks: [edge]
+
+volumes:
+  pgdata:
+
+networks:
+  # Data stores and internal services. Only api and web are on `edge`.
+  backend: {}
+  edge: {}

@@ -1,0 +1,166 @@
+# Deploy to Fly.io (ADR-0007, ADR-0013). Never rebuilds: it promotes the cosign-signed sha-<git sha> images
+# that images.yml pushed from main/sandbox, after verifying each signature.
+#   workflow_dispatch -> chosen environment (sandbox | prod)
+#   tag vX.Y.Z        -> prod
+# The `prod` GitHub Environment must have required reviewers (infra/README.md, "GitHub setup"), so prod waits
+# for approval. Each environment holds its own FLY_API_TOKEN (separate Fly orgs; nothing shared). If the token
+# is missing the deploy is skipped with a notice, so forks and fresh clones stay green.
+name: deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        type: choice
+        options: [sandbox, prod]
+        default: sandbox
+      git_sha:
+        description: "Commit SHA whose signed images to deploy (defaults to the selected ref HEAD)"
+        type: string
+        required: false
+  push:
+    tags: ["v*.*.*"]
+
+permissions: {}
+
+env:
+  FLYCTL_VERSION: "0.5.19"
+
+jobs:
+  plan:
+    name: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      environment: ${{ steps.plan.outputs.environment }}
+      sha: ${{ steps.plan.outputs.sha }}
+    steps:
+      - id: plan
+        env:
+          INPUT_ENV: ${{ inputs.environment }}
+          INPUT_SHA: ${{ inputs.git_sha }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then env_name=prod; else env_name="${INPUT_ENV:-sandbox}"; fi
+          sha="${INPUT_SHA:-$GITHUB_SHA}"
+          if ! printf '%s' "$sha" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error::git_sha must be a full 40-character commit SHA"; exit 1
+          fi
+          echo "environment=$env_name" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Deploying sha-$sha to $env_name" >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    name: deploy ${{ matrix.app }} -> ${{ needs.plan.outputs.environment }}
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: ${{ needs.plan.outputs.environment }}
+    concurrency:
+      group: deploy-${{ needs.plan.outputs.environment }}-${{ matrix.app }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: true
+      max-parallel: 1
+      matrix:
+        # Order matters: dependencies first, public api last.
+        app: [vault, fetcher, worker, api]
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      # Per-environment GitHub variable, e.g. "onboardkit-sandbox" / "onboardkit" (Fly app names are global).
+      FLY_APP_PREFIX: ${{ vars.FLY_APP_PREFIX }}
+      DEPLOY_ENV: ${{ needs.plan.outputs.environment }}
+      SHA: ${{ needs.plan.outputs.sha }}
+      APP: ${{ matrix.app }}
+    steps:
+      - name: Gate on FLY_API_TOKEN
+        id: gate
+        run: |
+          if [ -z "${FLY_API_TOKEN}" ] || [ -z "${FLY_APP_PREFIX}" ]; then
+            echo "::notice title=Deploy skipped::FLY_API_TOKEN secret or FLY_APP_PREFIX variable is not set for environment '${DEPLOY_ENV}'. Skipping ${APP}. See infra/README.md."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.gate.outputs.skip == 'false'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+          fetch-depth: 0 # full history: prod checks the commit is reachable from main
+
+      - name: Prod deploys only commits on main
+        if: steps.gate.outputs.skip == 'false' && needs.plan.outputs.environment == 'prod'
+        run: |
+          if ! git merge-base --is-ancestor "$SHA" origin/main; then
+            echo "::error::sha-${SHA} is not reachable from main; prod only promotes main commits"; exit 1
+          fi
+
+      - if: steps.gate.outputs.skip == 'false'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - if: steps.gate.outputs.skip == 'false'
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Resolve digest and verify cosign signature
+        id: image
+        if: steps.gate.outputs.skip == 'false'
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/onboardkit-${APP}"
+          digest="$(docker buildx imagetools inspect "${image}:sha-${SHA}" --format '{{json .Manifest}}' | jq -r .digest)"
+          case "$digest" in sha256:*) ;; *) echo "::error::no image ${image}:sha-${SHA} (did images.yml run for this commit?)"; exit 1;; esac
+          ref="${image}@${digest}"
+          # Only signatures minted by images.yml in this repository are accepted: prod accepts main only;
+          # sandbox accepts main or sandbox. A sandbox-built image can never be promoted to prod.
+          if [ "$DEPLOY_ENV" = "prod" ]; then refs='main'; else refs='(main|sandbox)'; fi
+          cosign verify "$ref" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-identity-regexp "^https://github.com/${GITHUB_REPOSITORY}/\.github/workflows/images\.yml@refs/heads/${refs}$" \
+            > /dev/null
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "verified $ref" >> "$GITHUB_STEP_SUMMARY"
+
+      - if: steps.gate.outputs.skip == 'false'
+        uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # 1.6 (v1)
+        with:
+          version: ${{ env.FLYCTL_VERSION }}
+
+      - name: flyctl deploy
+        if: steps.gate.outputs.skip == 'false'
+        env:
+          REF: ${{ steps.image.outputs.ref }}
+        run: |
+          strategy=rolling
+          if [ "$DEPLOY_ENV" = "prod" ] && [ "$APP" = "api" ]; then strategy=canary; fi
+          extra=()
+          # Internal apps: never allocate public IPs; reachable only over 6PN / Flycast.
+          if [ "$APP" != "api" ]; then extra+=(--no-public-ips --flycast); fi
+          flyctl deploy \
+            --config "infra/fly/${APP}.toml" \
+            --app "${FLY_APP_PREFIX}-${APP}" \
+            --image "$REF" \
+            --env "ENV=${DEPLOY_ENV}" \
+            --env "VAULT_URL=http://${FLY_APP_PREFIX}-vault.flycast:8100" \
+            --env "FETCHER_URL=http://${FLY_APP_PREFIX}-fetcher.flycast:8200" \
+            --strategy "$strategy" \
+            --wait-timeout 300 \
+            "${extra[@]}"
+
+      - name: Post-deploy smoke
+        if: steps.gate.outputs.skip == 'false' && matrix.app == 'api'
+        run: |
+          for path in /healthz /readyz; do
+            curl --fail --silent --show-error --max-time 10 --retry 5 --retry-all-errors \
+              "https://${FLY_APP_PREFIX}-api.fly.dev${path}" > /dev/null
+            echo "ok ${path}"
+          done
