@@ -256,7 +256,7 @@ reaches merchants in M1.
 
 | ID | Docs say | Code does | Suggested owner action |
 |---|---|---|---|
-| D1 | `decisions.inputs` "must not include business name, description or message text" (`docs/architecture/data-model.md:148`) | `inputs.profile` is the full `MerchantProfile` incl. `business_name`, `description`, `web_url` (`steps.py:672-677`; `onboardkit_policy/models.py:65-77`) in an append-only, non-shreddable table | Agents/Worker: store a categorical projection (or a hash), or amend data-model.md with a privacy review |
+| D1 | `decisions.inputs` "must not include business name, description or message text" (`docs/architecture/data-model.md:148`) | **Fixed 2026-11-28:** the worker now drops `business_name`, `description` and `web_url` before storing `inputs.profile` (`_IDENTIFYING_PROFILE_FIELDS` in `services/worker/src/onboardkit_worker/steps.py`; asserted in `services/worker/tests/test_workflow.py`). `decide()` never read them, so replay is unaffected | — |
 | D2 | `infra/README.md:29` says sandbox uses its own managed KMS key | Vault has only `LocalKek`; settings require `DEV_KEK_B64` and allow it in sandbox (`vault/settings.py:36-44`; `infra/fly/vault.toml:23`) | Platform: fix README or land the KMS adapter |
 | D3 | Every `onboardkit_platform` use is written to `platform_audit_log` (`schema.sql:23-24`; data-model.md:33-34; `docker-compose.yml:203`) | `list_tenants` and `resolve_vendor_ref` (runs as the platform owner) write no platform audit entry (`routes/admin.py:58-81`; `routes/webhooks.py:63-68`) | Core/API: audit reads, or narrow the docs to "writes" |
 | D4 | Per-app secret lists in `infra/README.md:120-123` (e.g. Persona keys on vault, not on worker or api) | `build_providers()` in `VENDOR_MODE=sandbox` requires all of Persona, OpenSanctions and PayPal credentials (`factory.py:126-143`) and is called by api (`webhooks.py:104-106`), vault (`vault/app.py:68`) and worker (`worker/app.py:106`), so each process needs every vendor key; vault also needs none of Persona/PayPal | Vault/Providers: build only the providers a service uses (least privilege); then fix the README |
@@ -270,7 +270,7 @@ reaches merchants in M1.
 2. **Q2 (T-V1/G3):** Split `VAULT_INTERNAL_SECRET` into per-caller keys now (zero cost, a small change) ahead of vault mTLS?
    Recommended: yes.
 3. **Q3 (G4/T-V6):** Block any persistent sandbox deploy of the vault until the KMS adapter lands? Recommended: yes.
-4. **Q4 (D1):** Accept a categorical-only `decisions.inputs` (replay keeps working from `inputs_sha256` + pinned bundle)?
+4. **Q4 (D1):** Resolved: `decisions.inputs` is categorical-only as of 2026-11-28 (see D1).
 5. **Q5 (T-W4):** Add a per-IP budget on webhook routes (vendors retry on 429)? Recommended: yes, generous (for example
    120/min per IP).
 6. **Q6 (G7/G8):** Review ADR-0014 and ADR-0015 next; several residual Med/High rows here close only with them.

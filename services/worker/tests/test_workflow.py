@@ -122,6 +122,9 @@ async def test_j1_happy_path_goes_live_with_ttft(world: Any) -> None:
     [(_, decision)] = store.decisions
     assert decision.template_id == "decision.t1_approved"
     assert decision.inputs["profile"]["confirmed"] is True
+    # Append-only decision records hold no identifying text (data-model.md, decisions.inputs).
+    assert not {"business_name", "description", "web_url"} & set(decision.inputs["profile"])
+    assert "industry_id" in decision.inputs["profile"]
     assert {a.action for a in store.audit} >= {
         "profile.drafted",
         "profile.confirmed",

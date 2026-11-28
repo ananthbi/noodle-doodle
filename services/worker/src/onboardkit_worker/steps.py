@@ -80,6 +80,11 @@ if TYPE_CHECKING:
     from onboardkit_providers.protocols import KycProvider, PaymentsProvider
 
 _log = structlog.get_logger("onboardkit_worker")
+
+# decisions is append-only and can't be erased later, so it keeps only categorical facts.
+# The name (often a sole proprietor's own name), free-text description and URL stay in
+# cases.profile, which can be shredded. decide() never reads them (data-model.md).
+_IDENTIFYING_PROFILE_FIELDS: set[str] = {"business_name", "description", "web_url"}
 _tracer = trace.get_tracer("onboardkit_worker")
 
 KYC_CHECKS = frozenset({"identity", "tax_id"})
@@ -671,7 +676,7 @@ class OnboardingSteps:
         msg = self._msg(decision.template_id, render_decision(bundle, eff, decision))
         inputs = {
             "effective_policy": eff.model_dump(mode="json"),
-            "profile": profile.model_dump(mode="json"),
+            "profile": profile.model_dump(mode="json", exclude=_IDENTIFYING_PROFILE_FIELDS),
             "checks": [c.model_dump(mode="json") for c in checks],
             "signals": [s.model_dump(mode="json") for s in sigs],
         }
