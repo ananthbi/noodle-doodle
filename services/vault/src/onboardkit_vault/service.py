@@ -36,6 +36,9 @@ REVEAL_PURPOSES: dict[str, frozenset[str]] = {
     "vendor_submission": frozenset({"worker"}),
 }
 FORWARD_CALLERS = frozenset({"worker"})
+# Crypto-shredding is irreversible. Only the api may ask, from a staff-authorized route (the DSAR
+# flow, ADR-0014, is not built yet). The worker never shreds.
+SHRED_CALLERS = frozenset({"api"})
 SHRED_PURPOSE = "crypto_shred"
 
 
@@ -63,18 +66,36 @@ class KybParams(_Params):
 @dataclass(frozen=True)
 class ForwardOp:
     purpose: str
-    token_fields: frozenset[str]
+    #: Vendor field -> the stored token fields allowed to fill it. A token stored as `tax_id`
+    #: can never be sent as `name`.
+    sources: dict[str, frozenset[str]]
     required: frozenset[str]
     params: type[_Params]
+
+    @property
+    def token_fields(self) -> frozenset[str]:
+        return frozenset(self.sources)
 
 
 FORWARD_OPS: dict[tuple[str, str], ForwardOp] = {
     ("opensanctions", "screen"): ForwardOp(
-        "sanctions_screening", frozenset({"name", "birth_date"}), frozenset({"name"}), ScreenParams
+        "sanctions_screening",
+        {
+            "name": frozenset({"name", "business_name", "legal_name"}),
+            "birth_date": frozenset({"birth_date"}),
+        },
+        frozenset({"name"}),
+        ScreenParams,
     ),
     ("middesk", "verify"): ForwardOp(
         "kyb_verification",
-        frozenset({"legal_name", "tin", "address_line1", "city", "postal_code"}),
+        {
+            "legal_name": frozenset({"legal_name", "business_name"}),
+            "tin": frozenset({"tax_id", "tin"}),
+            "address_line1": frozenset({"address_line1"}),
+            "city": frozenset({"city"}),
+            "postal_code": frozenset({"postal_code"}),
+        },
         frozenset({"legal_name"}),
         KybParams,
     ),
@@ -234,12 +255,20 @@ class VaultService:
 
         values: dict[str, str] = {}
         failure: str | None = None
+        mismatch = False
+        subjects: set[str] = set()
         async with db.tenant_tx(self._engine, tenant_id) as conn:
             for name, token in sorted(tokens.items()):
                 if caller not in FORWARD_CALLERS:
                     row, value, outcome = None, None, "denied"
                 else:
                     row, value, outcome = await self._decrypt(conn, tenant_id, token)
+                if row is not None and value is not None:
+                    subjects.add(row.subject_id)
+                    # The token must hold the kind of value the vendor field expects, and one
+                    # vendor call carries one merchant's values only.
+                    if row.field not in op.sources[name] or len(subjects) > 1:
+                        value, outcome, mismatch = None, "denied", True
                 await db.append_audit(
                     conn,
                     tenant_id=tenant_id,
@@ -256,6 +285,8 @@ class VaultService:
                     failure = failure or outcome
                 else:
                     values[name] = value
+        if mismatch:
+            raise VaultError(422, "forward_tokens_invalid")
         if failure is not None:
             raise _outcome_error(failure)
         # The vendor call happens after commit: no DB transaction is held across the network.
@@ -284,7 +315,9 @@ class VaultService:
     async def shred_subject(self, caller: str, tenant_id: str, subject_id: str) -> None:
         async with db.tenant_tx(self._engine, tenant_id) as conn:
             row = await db.subject_key(conn, tenant_id, subject_id)
-            if row is None:
+            if caller not in SHRED_CALLERS:
+                outcome = "denied"
+            elif row is None:
                 outcome = "not_found"
             elif row.status == "shredded":
                 outcome = "shredded"
@@ -300,6 +333,8 @@ class VaultService:
                 outcome=outcome,
                 subject_id=subject_id,
             )
+        if outcome == "denied":
+            raise VaultError(403, "caller_not_allowed")
         if outcome == "not_found":
             raise VaultError(404, "subject_not_found")
 

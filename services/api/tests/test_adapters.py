@@ -109,7 +109,7 @@ async def test_dbos_gateway_failures_are_unavailable() -> None:
 
 
 async def test_kyc_webhook_source_with_mock_persona_signature() -> None:
-    source = KycWebhookSource(MockKyc(DEV_MOCK_WEBHOOK_SECRET), "persona")
+    source = KycWebhookSource(MockKyc(DEV_MOCK_WEBHOOK_SECRET), "persona", mock_refs=True)
     body = json.dumps(
         {
             "data": {
@@ -129,6 +129,10 @@ async def test_kyc_webhook_source_with_mock_persona_signature() -> None:
     assert facts.vendor_ref == "inq_123"
     assert facts.signal_payload["status"] == "completed"
     assert source.ref_providers == ("persona", "mock")
+    # Outside mock mode a reference recorded by the mock provider must not resolve.
+    assert KycWebhookSource(MockKyc(DEV_MOCK_WEBHOOK_SECRET), "persona").ref_providers == (
+        "persona",
+    )
     with pytest.raises(WebhookParseError):
         source.extract(b"{}")
 

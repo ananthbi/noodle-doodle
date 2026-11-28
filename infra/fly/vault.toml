@@ -19,8 +19,8 @@ kill_timeout = "30s"
   # services also refuse ENV=local|test when FLY_APP_NAME is set).
   ENV = "prod"
   # Secrets via `fly secrets` only: VAULT_DATABASE_URL, MIGRATIONS_VAULT_DATABASE_URL, VAULT_INTERNAL_SECRET,
-  # KMS credentials for the KEK adapter, vendor keys used by detokenize-and-forward. DEV_KEK_B64 is never set
-  # outside local/test.
+  # vendor keys used by detokenize-and-forward, and the KEK. No KMS adapter exists yet, so sandbox uses a random
+  # DEV_KEK_B64 (`openssl rand -base64 32`; the all-zero placeholder is refused). Settings refuse it in ENV=prod.
   PORT = "8100"
   HOST = "::"
   VENDOR_MODE = "sandbox"

@@ -339,3 +339,42 @@ async def test_audit_head_mismatch_detected(service: VaultService, engine: Async
         await conn.execute(update(db.reveal_audit_heads).values(seq=1))
         await conn.execute(update(db.reveal_audit).values(prev_hash=b"\x01" * 32))
     assert not await service.verify_audit(TENANT)
+
+
+async def test_forward_refuses_field_mismatch(service: VaultService, engine: AsyncEngine) -> None:
+    """A token stored as one kind of value can't be sent to a vendor as another."""
+    tin = await service.tokenize(TENANT, SUBJECT, "tax_id", "000000001")
+    with pytest.raises(VaultError) as exc:
+        await service.forward(
+            "worker", TENANT, "opensanctions", "screen", {"name": tin}, {"entity_type": "company"}
+        )
+    assert (exc.value.status, exc.value.code) == (422, "forward_tokens_invalid")
+    [row] = await audit_rows(engine)
+    assert (row.operation, row.outcome, row.field) == ("forward", "denied", "tax_id")
+
+
+async def test_forward_refuses_mixed_subjects(service: VaultService, engine: AsyncEngine) -> None:
+    """One vendor call carries one merchant's values only."""
+    legal = await service.tokenize(TENANT, SUBJECT, "legal_name", "Synthetic Candles LLC")
+    other_tin = await service.tokenize(TENANT, SUBJECT_2, "tax_id", "000000002")
+    with pytest.raises(VaultError) as exc:
+        await service.forward(
+            "worker",
+            TENANT,
+            "middesk",
+            "verify",
+            {"legal_name": legal, "tin": other_tin},
+            {"external_id": "case_0190f5b2-7c1e-7a00-8000-000000000001"},
+        )
+    assert (exc.value.status, exc.value.code) == (422, "forward_tokens_invalid")
+    assert "denied" in {r.outcome for r in await audit_rows(engine)}
+
+
+async def test_shred_only_by_api(service: VaultService, engine: AsyncEngine) -> None:
+    token = await service.tokenize(TENANT, SUBJECT, "email", EMAIL)
+    with pytest.raises(VaultError) as exc:
+        await service.shred_subject("worker", TENANT, SUBJECT)
+    assert (exc.value.status, exc.value.code) == (403, "caller_not_allowed")
+    assert await service.reveal("api", TENANT, token, "merchant_self_view") == EMAIL
+    outcomes = {(r.operation, r.outcome, r.caller_service) for r in await audit_rows(engine)}
+    assert ("shred_subject", "denied", "worker") in outcomes

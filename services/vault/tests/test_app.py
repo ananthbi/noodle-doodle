@@ -189,9 +189,13 @@ async def test_reveal_forward_refusals(
         headers=bearer(internal_token, sub="api"),
     )
     assert fwd.status_code == 403
+    worker_shred = await client.delete(
+        f"/internal/v1/subjects/{TENANT}/{SUBJECT}", headers=bearer(internal_token, sub="worker")
+    )
+    assert (worker_shred.status_code, worker_shred.json()["code"]) == (403, "caller_not_allowed")
     missing = await client.delete(
         f"/internal/v1/subjects/{TENANT}/mrc_0190f5b2-7c1e-7a00-8000-0000000000ff",
-        headers=bearer(internal_token),
+        headers=bearer(internal_token, sub="api"),
     )
     assert missing.status_code == 404
     bad_path = await client.delete(

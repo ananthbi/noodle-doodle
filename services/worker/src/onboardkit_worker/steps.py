@@ -855,13 +855,25 @@ class OnboardingSteps:
         )
         return OrderOutcome(order.order_id, provider, order.amount_minor, order.currency)
 
-    async def mark_live(self, case_id: str, order_id: str, tier: str) -> LiveOutcome:
+    async def mark_live(
+        self,
+        case_id: str,
+        order_id: str,
+        tier: str,
+        amount_minor: int | None = None,
+        currency: str | None = None,
+    ) -> LiveOutcome:
         """Verified payment webhook arrived: record payment.completed, go LIVE and record TTFT
-        (FR-5.3)."""
+        (FR-5.3). A capture whose amount or currency differs from the order does not count."""
         d = self.d
         case = await d.store.get_case(self.tenant_id, case_id)
         payment = await d.store.get_open_payment(case.tenant_id, case_id)
         if payment is None or payment.order_id != order_id:
+            return LiveOutcome(False, None)
+        if (amount_minor is not None and amount_minor != payment.amount_minor) or (
+            currency is not None and currency.upper() != payment.currency
+        ):
+            _log.warning("payment.amount_mismatch", case_id=case_id, order_id=order_id)
             return LiveOutcome(False, None)
         now = d.clock.now()
         ttft = round(max(0.0, (now - case.created_at).total_seconds()), 3)

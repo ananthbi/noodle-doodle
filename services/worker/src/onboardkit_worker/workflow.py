@@ -213,7 +213,14 @@ async def run_onboarding(
         if paid.order_id != order.order_id:
             continue  # not this case's order: ignore and keep waiting
         live = await rt.step(
-            "mark_live", p.db, steps.mark_live, case_id, paid.order_id, decision.tier
+            "mark_live",
+            p.db,
+            steps.mark_live,
+            case_id,
+            paid.order_id,
+            decision.tier,
+            paid.amount_minor,
+            paid.currency,
         )
         if live.applied:
             return "live"

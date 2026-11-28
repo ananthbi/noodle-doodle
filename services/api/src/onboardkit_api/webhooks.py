@@ -39,10 +39,11 @@ class WebhookSource(Protocol):
 
 
 class PaymentsWebhookSource:
-    def __init__(self, provider: PaymentsProvider, vendor: str) -> None:
+    def __init__(self, provider: PaymentsProvider, vendor: str, *, mock_refs: bool = False) -> None:
         self._provider = provider
         self._vendor = vendor
-        self.ref_providers: tuple[str, ...] = (vendor, "mock")
+        # A reference recorded by the mock provider is only trusted when the mock is in use.
+        self.ref_providers: tuple[str, ...] = (vendor, "mock") if mock_refs else (vendor,)
 
     async def verify(self, headers: Mapping[str, str], body: bytes) -> bool:
         return await self._provider.verify_webhook(headers, body)
@@ -69,10 +70,11 @@ class PaymentsWebhookSource:
 
 
 class KycWebhookSource:
-    def __init__(self, provider: KycProvider, vendor: str) -> None:
+    def __init__(self, provider: KycProvider, vendor: str, *, mock_refs: bool = False) -> None:
         self._provider = provider
         self._vendor = vendor
-        self.ref_providers: tuple[str, ...] = (vendor, "mock")
+        # A reference recorded by the mock provider is only trusted when the mock is in use.
+        self.ref_providers: tuple[str, ...] = (vendor, "mock") if mock_refs else (vendor,)
 
     async def verify(self, headers: Mapping[str, str], body: bytes) -> bool:
         return await self._provider.verify_webhook(headers, body)
@@ -102,8 +104,9 @@ def build_webhook_sources() -> dict[str, WebhookSource]:
     from onboardkit_providers.factory import build_providers
 
     providers = build_providers()
+    mock_refs = providers.mode == "mock"
     return {
-        "paypal": PaymentsWebhookSource(providers.payments, "paypal"),
-        "persona": KycWebhookSource(providers.kyc, "persona"),
+        "paypal": PaymentsWebhookSource(providers.payments, "paypal", mock_refs=mock_refs),
+        "persona": KycWebhookSource(providers.kyc, "persona", mock_refs=mock_refs),
         # "middesk": reserved; not called in J1 (openapi.yaml). Unknown vendors get 404.
     }

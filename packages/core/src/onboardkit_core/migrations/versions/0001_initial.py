@@ -405,6 +405,7 @@ GRANT SELECT, INSERT, UPDATE         ON merchants, cases, case_checks,
 GRANT SELECT, INSERT, UPDATE, DELETE ON idempotency_keys                          TO onboardkit_app;  -- DELETE: expiry purge
 GRANT SELECT, INSERT                 ON case_messages, case_events, decisions,
                                         audit_log                                 TO onboardkit_app;
+REVOKE ALL                           ON FUNCTION resolve_vendor_ref(text, text)   FROM PUBLIC;  -- Postgres grants EXECUTE to PUBLIC by default
 GRANT EXECUTE                        ON FUNCTION resolve_vendor_ref(text, text)   TO onboardkit_app;
 REVOKE ALL ON platform_audit_log, platform_audit_chain_head FROM onboardkit_app;
 GRANT SELECT, INSERT, UPDATE         ON tenants, platform_audit_chain_head        TO onboardkit_platform;
