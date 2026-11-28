@@ -17,6 +17,18 @@ regexes = [
 ]
 
 [[allowlists]]
+description = "Exact test/dev placeholders found by the full-history scan (2026-11-27); each is fake by construction"
+regexTarget = "match"
+regexes = [
+  # services/worker/tests/test_adapters.py: internal-token test key
+  '''test-internal-secret-0123456789abcdef0123''',
+  # services/api/tests/test_idempotency.py: an Idempotency-Key (a UUIDv7), not a credential
+  '''0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b''',
+  # packages/providers settings: base64 of "dev-mock-webhook-secret-not-real"; refused outside ENV=local|test
+  '''whsec_ZGV2LW1vY2std2ViaG9vay1zZWNyZXQtbm90LXJlYWw=''',
+]
+
+[[allowlists]]
 description = "Lockfiles contain integrity hashes, not secrets"
 paths = [
   '''(^|/)uv\.lock$''',
