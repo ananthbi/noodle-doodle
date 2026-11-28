@@ -1,0 +1,38 @@
+# Schemathesis config for the api contract run (tests/contract/run.sh). Schema: packages/contracts/openapi.yaml.
+# Pinned tool version lives in run.sh (SCHEMATHESIS_VERSION).
+
+workers = 1
+request-timeout = 10
+max-failures = 50
+
+[generation]
+max-examples = 25
+# Deterministic data so a red run reproduces; CI re-runs the same examples.
+deterministic = true
+
+[phases]
+# Stateful (link-following) testing needs OpenAPI links the contract does not define yet.
+stateful.enabled = false
+
+[checks]
+# The default set (not_a_server_error, status/content-type/header/schema conformance, negative data rejection)
+# plus a few more. Explicitly off, with reasons:
+#   positive_data_acceptance: schema-valid bodies against random case ids legitimately get 404, and every POST
+#     needs a fresh Idempotency-Key that the generator reuses across examples (422 idempotency_key_reused).
+#   ignored_auth / object_level_authorization: covered deterministically by services/api/tests/test_authz_matrix.py.
+#   use_after_free / ensure_resource_availability: need stateful links (see [phases]).
+positive_data_acceptance.enabled = false
+ignored_auth.enabled = false
+object_level_authorization.enabled = false
+use_after_free.enabled = false
+ensure_resource_availability.enabled = false
+
+# One anonymous merchant session per run, minted by run.sh and exported as SESSION_TOKEN (never printed).
+# Staff operations (/v1/admin/**, staffBearer) run unauthenticated and must answer with documented 401s.
+[auth.openapi.sessionBearer]
+bearer = "${SESSION_TOKEN}"
+
+# SSE never ends on its own; it is covered by services/api/tests/test_sse.py and the J1 E2E.
+[[operations]]
+include-path-regex = "/events$"
+enabled = false

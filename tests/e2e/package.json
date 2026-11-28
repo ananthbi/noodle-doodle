@@ -1,0 +1,20 @@
+{
+  "name": "@onboardkit/e2e",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@9.15.0",
+  "description": "Full-stack journeys (QA Q-1) against the compose stack: web :3000 -> api :8000, mock vendors :8900.",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "playwright test",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "@types/node": "24.19.4",
+    "typescript": "5.9.3"
+  }
+}
