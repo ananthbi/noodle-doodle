@@ -120,6 +120,11 @@ async def confirm_profile(case_id: str, request: Request) -> JSONResponse:
         edited = sorted(k for k, v in patch.items() if case.profile.get(k) != v)
         revision = case.profile_revision + 1 if edited else case.profile_revision
         profile = {**case.profile, **{k: patch[k] for k in edited}}
+        if not profile.get("country"):
+            # Without a country nothing can be decided; ask instead of waitlisting the merchant.
+            raise ProblemError(
+                "validation_failed", errors=[FieldError("/edits/country", "is required")]
+            )
         # status -> verifying blocks further chat/confirm; the workflow pins the bundle and sets
         # profile_confirmed_* when it receives merchant.confirmed.
         await uow.update_case_profile(case_id, profile, revision, "verifying")

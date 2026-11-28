@@ -84,6 +84,11 @@ AGENT_COPY: dict[str, AgentCopy] = {
             "the missing details below, or tell me more, then confirm.",
         ),
         AgentCopy(
+            "agent.country_needed",
+            "Thanks! Which country is your business based in? Tell me here or pick it below. "
+            "We currently support businesses in the United States and Canada.",
+        ),
+        AgentCopy(
             "agent.checks_started", "Thanks for confirming. I'm running a few quick checks now."
         ),
         AgentCopy(

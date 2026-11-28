@@ -130,7 +130,10 @@ async def test_confirm_revision_and_state_conflicts(
     early = await client.post(url, headers={**headers, **idem()}, json={"profile_revision": 1})
     assert early.json()["code"] == "case_state_conflict"
     store(deps).set_case(
-        s["case_id"], status="awaiting_confirmation", profile={"channels": []}, profile_revision=4
+        s["case_id"],
+        status="awaiting_confirmation",
+        profile={"channels": [], "country": "US"},
+        profile_revision=4,
     )
     stale = await client.post(url, headers={**headers, **idem()}, json={"profile_revision": 3})
     assert stale.status_code == 409
@@ -143,6 +146,29 @@ async def test_confirm_revision_and_state_conflicts(
         json={"profile_revision": 4, "edits": {"channels": ["social", "social"]}},
     )
     assert dupes.status_code == 422
+
+
+async def test_confirm_without_country_asks_for_it(
+    client: httpx.AsyncClient, deps: Deps, new_session: NewSession
+) -> None:
+    """A missing country is a follow-up question, never a waitlist (it can't be decided)."""
+    s = await new_session()
+    headers = bearer(s["session_token"])
+    url = f"/v1/cases/{s['case_id']}/confirm"
+    store(deps).set_case(
+        s["case_id"], status="awaiting_confirmation", profile={"channels": []}, profile_revision=1
+    )
+    missing = await client.post(url, headers={**headers, **idem()}, json={"profile_revision": 1})
+    assert missing.status_code == 422
+    assert missing.json()["code"] == "validation_failed"
+    assert missing.json()["errors"][0]["pointer"] == "/edits/country"
+    assert store(deps).state.cases[s["case_id"]].status == "awaiting_confirmation"
+    fixed = await client.post(
+        url,
+        headers={**headers, **idem()},
+        json={"profile_revision": 1, "edits": {"country": "US"}},
+    )
+    assert fixed.status_code == 202, fixed.text
 
 
 async def test_claim_tokenizes_email_and_claims_in_test_env(

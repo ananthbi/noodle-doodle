@@ -70,6 +70,7 @@ export const en = {
   "profile.volumeHint": "In {currency}, whole amount",
   "profile.conflict": "Your details were just updated. Please review the latest version and confirm again.",
   "profile.error": "We couldn't confirm your details. Please try again.",
+  "profile.countryRequired": "Please choose the country your business is based in, then confirm.",
   "profile.keepDrafted": "Keep as drafted",
 
   "segment.sole_prop": "Just me (sole proprietor)",

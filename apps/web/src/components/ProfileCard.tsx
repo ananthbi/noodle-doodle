@@ -56,12 +56,25 @@ export function ProfileCard({ profile, confirmed, canConfirm, onConfirm }: Props
   }, [editing]);
 
   async function submit(edits?: ProfileEdits) {
+    if (!profile.country && !edits?.country) {
+      // Nothing can be decided without a country: ask for it instead of confirming.
+      setError(t("profile.countryRequired"));
+      setEditing(true);
+      return;
+    }
     setBusy(true);
     setError(null);
     const result = await onConfirm(edits);
     setBusy(false);
     if (result === "ok") setEditing(false);
-    else setError(result === "conflict" ? t("profile.conflict") : t("profile.error"));
+    else
+      setError(
+        result === "conflict"
+          ? t("profile.conflict")
+          : result === "invalid"
+            ? t("profile.countryRequired")
+            : t("profile.error"),
+      );
   }
 
   const rows: { field: string; label: string; value: string }[] = [
@@ -287,6 +300,7 @@ function EditForm({ profile, busy, firstFieldRef, onCancel, onSubmit }: EditForm
             id="edit-country"
             name="country"
             defaultValue={profile.country ?? ""}
+            required
             className={`${input} mt-1`}
             data-testid="profile-input-country"
           >

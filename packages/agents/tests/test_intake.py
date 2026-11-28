@@ -179,3 +179,20 @@ async def test_trace_recorded_per_call(knowledge: IntakeKnowledge) -> None:
         "case_test",
     )
     assert sink.traces == list(result.traces)
+
+
+@pytest.mark.parametrize(
+    ("text", "country"),
+    [
+        ("I am a small business owner in Aurora, IL and I sell CBD gummies", "US"),
+        ("I make candles in Portland, OR 97201.", "US"),
+        ("Pottery studio in Halifax, NS", "CA"),
+        ("We sell, in bulk, handmade soap", None),  # "in" is not Indiana
+    ],
+)
+async def test_state_or_province_sets_country(
+    knowledge: IntakeKnowledge, text: str, country: str | None
+) -> None:
+    agent, _ = _agent(knowledge)
+    result = await agent.run(text, [], ctx=CTX)
+    assert result.draft.country == country

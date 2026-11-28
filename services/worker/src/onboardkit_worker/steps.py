@@ -302,7 +302,14 @@ class OnboardingSteps:
             draft = result.draft
             revision = case.profile_revision + 1
             complete = draft.industry_id != "_unknown" and draft.segment and draft.country
-            msg = self._msg("agent.draft_ready" if complete else "agent.draft_needs_detail")
+            # A missing country is asked for directly: without it nothing can be decided (compose).
+            msg = self._msg(
+                "agent.draft_ready"
+                if complete
+                else "agent.draft_needs_detail"
+                if draft.country
+                else "agent.country_needed"
+            )
             pairs = tuple((s.code, s.source) for s in result.signals)
             codes = sorted({c for c, _ in pairs})
             accepted = next((t for t in reversed(result.traces) if t.validation == "valid"), None)

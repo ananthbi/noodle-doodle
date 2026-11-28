@@ -12,6 +12,7 @@ import html
 import re
 from collections.abc import Iterable, Sequence
 
+from onboardkit_agents.geo import country_from_location
 from onboardkit_agents.knowledge import IntakeKnowledge
 from onboardkit_agents.models import UNKNOWN_INDUSTRY, FencedContent, ProfileExtraction
 from onboardkit_policy.models import Channel, Segment
@@ -97,13 +98,14 @@ def _segment(own: str, k: IntakeKnowledge) -> Segment | None:
     return None
 
 
-def _country(corpus: str, k: IntakeKnowledge) -> str | None:
+def _country(corpus: str, k: IntakeKnowledge, merchant_text: str = "") -> str | None:
     best, best_hits = None, 0
     for cc in sorted(k.countries):
         hits = kw_hits(corpus, k.countries[cc].keywords)
         if hits > best_hits:
             best, best_hits = cc, hits
-    return best
+    # No pack keyword matched: a state or province ("Aurora, IL") still tells us the country.
+    return best or country_from_location(merchant_text)
 
 
 def _channels(corpus: str, url: str | None) -> list[Channel]:
@@ -156,7 +158,7 @@ def extract_profile(
         industry_id=industry,
         industry_confidence=conf,
         segment=_segment(own, k),
-        country=_country(corpus, k),
+        country=_country(corpus, k, merchant_text),
         channels=_channels(corpus, url),
         web_url=url[:2048] if url else None,
         expected_monthly_volume_minor=_volume_minor(merchant_text),

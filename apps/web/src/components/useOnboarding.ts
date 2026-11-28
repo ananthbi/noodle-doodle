@@ -16,7 +16,7 @@ import { t, tDynamic } from "@/i18n/messages";
 
 export type Phase = "start" | "loading" | "ready" | "missingSession" | "loadError";
 export type ConnectionState = "idle" | "connecting" | "open" | "reconnecting" | "stopped";
-export type ConfirmResult = "ok" | "conflict" | "error";
+export type ConfirmResult = "ok" | "conflict" | "invalid" | "error";
 export type ClaimResult = ClaimStatus | "invalid" | "error";
 
 const REFRESH_DEBOUNCE_MS = 150;
@@ -256,6 +256,7 @@ export function useOnboarding(apiBaseUrl: string, initialCaseId: string | null):
           }
           return "conflict";
         }
+        if (error instanceof ApiError && error.code === "validation_failed") return "invalid";
         return "error";
       }
     },
