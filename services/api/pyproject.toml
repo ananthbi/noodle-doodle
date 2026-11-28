@@ -1,0 +1,31 @@
+[project]
+name = "onboardkit-api"
+version = "0.1.0"
+description = "Public HTTP API (:8000): sessions, chat commands, confirm, SSE case events, verified webhooks, admin tenants. Contract: packages/contracts/openapi.yaml."
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "onboardkit-core",
+    "onboardkit-policy",
+    "onboardkit-providers",
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "sse-starlette>=2.1",
+    "dbos>=3.0",
+    "httpx>=0.28",
+    "pydantic>=2.9",
+    "redis>=5.2",
+    "structlog>=24.4",
+    "opentelemetry-instrumentation-fastapi>=0.51b0",
+]
+
+[tool.uv.sources]
+onboardkit-core = { workspace = true }
+onboardkit-policy = { workspace = true }
+onboardkit-providers = { workspace = true }
+
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/onboardkit_api"]

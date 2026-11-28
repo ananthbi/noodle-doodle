@@ -1,0 +1,4 @@
+{"responses": {"q": {"status": 200, "results": [
+  {"id": "NK-synthetic-0001", "caption": "Volkov Trading Synthetic LLC", "schema": "Company", "score": 0.97, "match": true, "datasets": ["us_ofac_sdn"], "features": {"name_literal_match": 0.97, "country_match": 1.0}, "properties": {"name": ["Volkov Trading Synthetic LLC"]}},
+  {"id": "NK-synthetic-0002", "caption": "Volkov Synthetic Holdings", "schema": "Company", "score": 0.41, "match": false, "datasets": ["eu_fsf"], "features": {"name_fuzzy_match": 0.41}, "properties": {}}
+ ], "total": {"value": 2, "relation": "eq"}, "query": {"schema": "Company", "properties": {}}}}, "limit": 5}

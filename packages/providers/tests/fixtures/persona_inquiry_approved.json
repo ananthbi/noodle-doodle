@@ -1,0 +1,6 @@
+{"data": {"type": "inquiry", "id": "inq_SyntheticA1b2C3d4", "attributes": {"status": "approved", "reference-id": "case_0190f5b2-7c1e-7a00-8000-000000000001", "name-first": "Synthetic", "name-last": "Tester"}},
+ "included": [
+   {"type": "verification/government-id", "id": "ver_SynthGov1", "attributes": {"status": "passed"}},
+   {"type": "verification/selfie", "id": "ver_SynthSelfie1", "attributes": {"status": "passed"}},
+   {"type": "verification/database-tin", "id": "ver_SynthTin1", "attributes": {"status": "passed"}}
+ ]}

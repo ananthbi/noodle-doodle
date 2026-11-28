@@ -1,0 +1,2 @@
+{"id": "WH-COC11055RA711503B-4YM959094A144403T", "event_version": "1.0", "create_time": "2026-11-27T10:09:00.000Z", "resource_type": "checkout-order", "event_type": "CHECKOUT.ORDER.APPROVED", "summary": "An order has been approved by buyer",
+ "resource": {"id": "5O190127TN364715T", "status": "APPROVED", "purchase_units": [{"reference_id": "case_0190f5b2-7c1e-7a00-8000-000000000001", "amount": {"currency_code": "USD", "value": "12.34"}}], "payer": {"email_address": "buyer-synthetic@example.com"}}}

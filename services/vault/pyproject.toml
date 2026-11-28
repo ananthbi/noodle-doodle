@@ -1,0 +1,34 @@
+[project]
+name = "onboardkit-vault"
+version = "0.1.0"
+description = "PII vault (:8100, internal only): envelope encryption, tokens, audited reveal, detokenize-and-forward, crypto-shred. Deliberately does not depend on onboardkit-core (separate trust boundary and database)."
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "onboardkit-providers",
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "pydantic>=2.9",
+    "pydantic-settings>=2.6",
+    "sqlalchemy[asyncio]>=2.0.43",
+    "asyncpg>=0.30",
+    "alembic>=1.14",
+    "cryptography>=44",
+    "pyjwt>=2.10",
+    "httpx>=0.28",
+    "structlog>=24.4",
+    "uuid-utils>=0.10",
+    "opentelemetry-api>=1.30",
+    "opentelemetry-sdk>=1.30",
+    "opentelemetry-exporter-otlp-proto-http>=1.30",
+    "opentelemetry-instrumentation-fastapi>=0.51b0",
+]
+
+[tool.uv.sources]
+onboardkit-providers = { workspace = true }
+
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/onboardkit_vault"]

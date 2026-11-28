@@ -1,0 +1,25 @@
+[project]
+name = "onboardkit-fetcher"
+version = "0.1.0"
+description = "SSRF-hardened web fetcher (:8200, internal only): IP pinning, private-range blocking, size/time/redirect caps, HTML to text, offline fixture mode."
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "pydantic>=2.9",
+    "pydantic-settings>=2.6",
+    "httpx>=0.28",
+    "pyjwt>=2.10",
+    "structlog>=24.4",
+    "opentelemetry-api>=1.30",
+    "opentelemetry-sdk>=1.30",
+    "opentelemetry-exporter-otlp-proto-http>=1.30",
+    "opentelemetry-instrumentation-fastapi>=0.51b0",
+]
+
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/onboardkit_fetcher"]
