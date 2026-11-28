@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://onboardkit.example/schemas/events/common.schema.json",
+  "title": "OnboardKit shared event definitions",
+  "description": "Reusable definitions referenced by the CloudEvents schemas. None of these carry PII: ids are pseudonymous, and no names, emails, addresses, tax ids, free text or vendor payloads appear in any event.",
+  "$defs": {
+    "Uuid7Pattern": {
+      "$comment": "Documentation only: canonical lowercase UUIDv7 used after every id prefix.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "EventId": {
+      "type": "string",
+      "pattern": "^evt_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "CaseId": {
+      "type": "string",
+      "pattern": "^case_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "MerchantId": {
+      "type": "string",
+      "pattern": "^mrc_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "DecisionId": {
+      "type": "string",
+      "pattern": "^dec_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "TenantId": {
+      "type": "string",
+      "pattern": "^ten_(default|[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$"
+    },
+    "Timestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "CountryCode": {
+      "type": "string",
+      "pattern": "^[A-Z]{2}$"
+    },
+    "CurrencyCode": {
+      "type": "string",
+      "pattern": "^[A-Z]{3}$"
+    },
+    "Money": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["amount_minor", "currency"],
+      "properties": {
+        "amount_minor": { "type": "integer", "minimum": 0 },
+        "currency": { "$ref": "#/$defs/CurrencyCode" }
+      }
+    },
+    "Tier": {
+      "type": "string",
+      "enum": ["T1_AUTO_APPROVE", "T2_CONDITIONAL", "T3_REVIEW", "DECLINE"]
+    },
+    "Segment": {
+      "type": "string",
+      "enum": ["sole_prop", "smb", "enterprise"]
+    },
+    "Channel": {
+      "type": "string",
+      "enum": ["social", "in_person", "website", "invoice", "platform", "api"]
+    },
+    "PackId": {
+      "type": "string",
+      "pattern": "^[a-z_][a-z0-9_]{1,63}$"
+    },
+    "CheckName": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{1,63}$"
+    },
+    "CheckResultStatus": {
+      "type": "string",
+      "enum": ["pass", "warn", "review", "fail", "needs_document", "error"]
+    },
+    "Code": {
+      "description": "A stable snake_case machine code (signal, reason, condition or error code).",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_.:]{1,79}$"
+    },
+    "BundleHash": {
+      "description": "sha256 (hex) of the canonical composed policy bundle JSON.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "BundleVersion": {
+      "description": "<semver>+<bundle hash first 12 hex chars>.",
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+\\+[0-9a-f]{12}$"
+    }
+  }
+}

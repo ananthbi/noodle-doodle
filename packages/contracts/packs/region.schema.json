@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://onboardkit.example/schemas/packs/region.schema.json",
+  "title": "Region pack",
+  "description": "A launch region with a per-country block (ADR-0002, D5/Q6). The only launch region is `na` with countries US and CA. Effective checks = base_checks + segment_checks[segment] + industry.extra_checks + countries[c].extra_checks + countries[c].segment_checks[segment] (set union). Prohibited/restricted industries are the union of the region and country lists. Countries not listed here are unsupported (waitlist).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "id",
+    "name",
+    "risk",
+    "base_checks",
+    "segment_checks",
+    "prohibited_industries",
+    "restricted_industries",
+    "countries"
+  ],
+  "properties": {
+    "schema_version": { "$ref": "common.schema.json#/$defs/SchemaVersion" },
+    "id": {
+      "description": "Region id: a reserved lowercase two-letter code (e.g. `na`), distinct from ISO country codes.",
+      "type": "string",
+      "pattern": "^[a-z]{2}$"
+    },
+    "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+    "risk": { "$ref": "common.schema.json#/$defs/RiskPoints" },
+    "base_checks": {
+      "allOf": [{ "$ref": "common.schema.json#/$defs/CheckList" }],
+      "minItems": 1
+    },
+    "segment_checks": {
+      "description": "Checks added per segment. A segment missing here is unsupported in this region (waitlist).",
+      "type": "object",
+      "propertyNames": { "$ref": "common.schema.json#/$defs/Segment" },
+      "additionalProperties": { "$ref": "common.schema.json#/$defs/CheckList" }
+    },
+    "prohibited_industries": { "$ref": "common.schema.json#/$defs/PackIdList" },
+    "restricted_industries": { "$ref": "common.schema.json#/$defs/PackIdList" },
+    "countries": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "$ref": "common.schema.json#/$defs/CountryCode" },
+      "additionalProperties": { "$ref": "#/$defs/CountryBlock" }
+    }
+  },
+  "$defs": {
+    "CountryBlock": {
+      "description": "Values that cannot be shared across the region's countries.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "currency", "limits_minor", "documents", "kyb_provider"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "currency": { "$ref": "common.schema.json#/$defs/CurrencyCode" },
+        "risk": { "$ref": "common.schema.json#/$defs/RiskPoints", "default": 0 },
+        "keywords": {
+          "description": "Location keywords used to infer the country from merchant text (offline intake).",
+          "$ref": "common.schema.json#/$defs/KeywordList"
+        },
+        "limits_minor": {
+          "description": "Base monthly processing limits in integer minor units of `currency`, before the segment multiplier.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["tier1_monthly", "tier2_monthly"],
+          "properties": {
+            "tier1_monthly": { "type": "integer", "minimum": 0 },
+            "tier2_monthly": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "documents": {
+          "description": "Merchant-facing document labels per check (e.g. tax_id: SSN or EIN / SIN or BN).",
+          "type": "object",
+          "propertyNames": { "$ref": "common.schema.json#/$defs/CheckName" },
+          "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 200 }
+        },
+        "kyb_provider": { "type": "string", "enum": ["middesk", "persona"] },
+        "extra_checks": { "$ref": "common.schema.json#/$defs/CheckList" },
+        "segment_checks": {
+          "description": "Country-specific checks added per segment (e.g. CA business_number).",
+          "type": "object",
+          "propertyNames": { "$ref": "common.schema.json#/$defs/Segment" },
+          "additionalProperties": { "$ref": "common.schema.json#/$defs/CheckList" }
+        },
+        "prohibited_industries": { "$ref": "common.schema.json#/$defs/PackIdList" },
+        "restricted_industries": { "$ref": "common.schema.json#/$defs/PackIdList" }
+      }
+    }
+  }
+}

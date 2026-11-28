@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://onboardkit.example/schemas/events/check.completed.v1.schema.json",
+  "title": "com.onboardkit.check.completed.v1",
+  "description": "A required check reached a terminal status. No vendor payloads, no matched-entity names, no detail text: only status, provider and numeric score.",
+  "allOf": [{ "$ref": "cloudevent-envelope.schema.json" }],
+  "properties": {
+    "type": { "const": "com.onboardkit.check.completed.v1" },
+    "source": { "const": "/onboardkit/worker" },
+    "dataschema": { "const": "https://onboardkit.example/schemas/events/check.completed.v1.schema.json#/$defs/data" },
+    "data": { "$ref": "#/$defs/data" }
+  },
+  "$defs": {
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["case_id", "check", "status", "provider", "vendor_mode", "match_score", "error_code", "duration_ms", "attempt"],
+      "properties": {
+        "case_id": { "$ref": "common.schema.json#/$defs/CaseId" },
+        "check": { "$ref": "common.schema.json#/$defs/CheckName" },
+        "status": { "$ref": "common.schema.json#/$defs/CheckResultStatus" },
+        "provider": {
+          "description": "Provider that produced the result.",
+          "type": "string",
+          "enum": ["persona", "opensanctions", "middesk", "paypal", "fetcher", "mock"]
+        },
+        "vendor_mode": { "type": "string", "enum": ["mock", "sandbox", "live"] },
+        "match_score": {
+          "description": "Sanctions vendor match score (0-1) when check = sanctions; otherwise null.",
+          "oneOf": [{ "type": "number", "minimum": 0, "maximum": 1 }, { "type": "null" }]
+        },
+        "error_code": {
+          "description": "Set when status = error (e.g. vendor_timeout). Errors fail closed to T3.",
+          "oneOf": [{ "$ref": "common.schema.json#/$defs/Code" }, { "type": "null" }]
+        },
+        "duration_ms": { "type": "integer", "minimum": 0 },
+        "attempt": { "type": "integer", "minimum": 1 }
+      }
+    }
+  }
+}

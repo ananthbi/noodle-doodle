@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://onboardkit.example/schemas/events/case.created.v1.schema.json",
+  "title": "com.onboardkit.case.created.v1",
+  "description": "A merchant session started and a case was created (status intake).",
+  "allOf": [{ "$ref": "cloudevent-envelope.schema.json" }],
+  "properties": {
+    "type": { "const": "com.onboardkit.case.created.v1" },
+    "source": { "const": "/onboardkit/api" },
+    "dataschema": { "const": "https://onboardkit.example/schemas/events/case.created.v1.schema.json#/$defs/data" },
+    "data": { "$ref": "#/$defs/data" }
+  },
+  "$defs": {
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["case_id", "merchant_id", "origin"],
+      "properties": {
+        "case_id": { "$ref": "common.schema.json#/$defs/CaseId" },
+        "merchant_id": { "$ref": "common.schema.json#/$defs/MerchantId" },
+        "origin": { "type": "string", "enum": ["merchant_session"] }
+      }
+    }
+  }
+}

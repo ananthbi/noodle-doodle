@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://onboardkit.example/schemas/packs/integrations.schema.json",
+  "title": "Integration catalog",
+  "description": "Integrations ranked by rank_integrations() on channel fit, segment fit and industry preference. Ids must be unique (checked by the validator CLI; JSON Schema cannot express uniqueness by key).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "integrations"],
+  "properties": {
+    "schema_version": { "$ref": "common.schema.json#/$defs/SchemaVersion" },
+    "integrations": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "common.schema.json#/$defs/Integration" }
+    }
+  }
+}

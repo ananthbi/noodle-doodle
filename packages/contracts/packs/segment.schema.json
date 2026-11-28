@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://onboardkit.example/schemas/packs/segment.schema.json",
+  "title": "Segment pack",
+  "description": "A merchant segment. The monthly limit for a tier is countries[c].limits_minor.<tier> x limit_multiplier, rounded down to an integer.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "id", "name", "risk", "keywords", "limit_multiplier"],
+  "properties": {
+    "schema_version": { "$ref": "common.schema.json#/$defs/SchemaVersion" },
+    "id": { "$ref": "common.schema.json#/$defs/Segment" },
+    "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+    "risk": { "$ref": "common.schema.json#/$defs/RiskPoints" },
+    "keywords": { "$ref": "common.schema.json#/$defs/KeywordList" },
+    "limit_multiplier": { "type": "number", "exclusiveMinimum": 0, "maximum": 100 }
+  }
+}

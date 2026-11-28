@@ -1,0 +1,127 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://onboardkit.example/schemas/packs/common.schema.json",
+  "title": "OnboardKit pack shared definitions",
+  "description": "Reusable definitions for policy pack schemas (ADR-0002). Packs are authored in YAML and validated after parsing.",
+  "$defs": {
+    "SchemaVersion": {
+      "description": "Pack file format version. Bumped only on breaking schema changes.",
+      "const": 1
+    },
+    "PackId": {
+      "description": "Pack identifier (snake_case; a leading underscore is reserved for _unknown).",
+      "type": "string",
+      "pattern": "^[a-z_][a-z0-9_]{1,63}$"
+    },
+    "IntegrationId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{1,63}$"
+    },
+    "CheckName": {
+      "description": "Check type id. A new check type needs an executor in code (ADR-0002 expressiveness boundary).",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{1,63}$"
+    },
+    "CheckList": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/CheckName" }
+    },
+    "PackIdList": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/PackId" }
+    },
+    "Code": {
+      "description": "Stable snake_case machine code (signal, reason or condition).",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{1,63}$"
+    },
+    "TemplateId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_.]{1,63}$"
+    },
+    "Segment": {
+      "type": "string",
+      "enum": ["sole_prop", "smb", "enterprise"]
+    },
+    "Channel": {
+      "type": "string",
+      "enum": ["social", "in_person", "website", "invoice", "platform", "api"]
+    },
+    "CountryCode": {
+      "description": "ISO 3166-1 alpha-2.",
+      "type": "string",
+      "pattern": "^[A-Z]{2}$"
+    },
+    "CurrencyCode": {
+      "description": "ISO 4217.",
+      "type": "string",
+      "pattern": "^[A-Z]{3}$"
+    },
+    "TenantId": {
+      "type": "string",
+      "pattern": "^ten_(default|[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$"
+    },
+    "SemVer": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+    },
+    "Keyword": {
+      "description": "Lowercase matching keyword or phrase (used by the offline intake heuristics).",
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 60,
+      "pattern": "^[a-z0-9][a-z0-9 '&+.-]*$"
+    },
+    "KeywordList": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/Keyword" }
+    },
+    "RiskPoints": {
+      "description": "Additive risk points.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000
+    },
+    "Integration": {
+      "description": "One entry of the integration catalog.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "channels", "segments", "effort", "time_to_live", "description"],
+      "properties": {
+        "id": { "$ref": "#/$defs/IntegrationId" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "channels": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/Channel" }
+        },
+        "segments": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/Segment" }
+        },
+        "effort": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "time_to_live": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 300 }
+      }
+    },
+    "Condition": {
+      "description": "A structured approval condition. Copy comes from the referenced decision template (FR-1.7).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "template_id"],
+      "properties": {
+        "code": { "$ref": "#/$defs/Code" },
+        "template_id": { "$ref": "#/$defs/TemplateId" },
+        "reserve_percent": { "type": "number", "exclusiveMinimum": 0, "maximum": 100 },
+        "reserve_days": { "type": "integer", "minimum": 1, "maximum": 365 },
+        "payout_hold_business_days": { "type": "integer", "minimum": 1, "maximum": 30 }
+      }
+    }
+  }
+}

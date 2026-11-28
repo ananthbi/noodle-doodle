@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://onboardkit.example/schemas/packs/proposal.schema.json",
+  "title": "Policy proposal",
+  "description": "packs/proposals/<id>.yaml: a simulation-only change set (layer 3 in ADR-0002: baseline -> tenant overlay -> proposal). Nothing changes in production until the proposal is approved and merged as a baseline or overlay change through the bot-PR flow. `changes` uses the same explicit list operators as tenant overlays; `new_packs` adds whole packs (e.g. the uk/eu studio demo regions).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "id", "title", "author", "target"],
+  "anyOf": [{ "required": ["changes"] }, { "required": ["new_packs"] }],
+  "properties": {
+    "schema_version": { "$ref": "common.schema.json#/$defs/SchemaVersion" },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{2,63}$"
+    },
+    "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "description": { "type": "string", "maxLength": 4000 },
+    "author": {
+      "description": "IdP subject id or staff handle of the author (pseudonymous; synthetic in fixtures).",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scope"],
+      "properties": {
+        "scope": { "type": "string", "enum": ["platform", "tenant"] },
+        "tenant_id": { "$ref": "common.schema.json#/$defs/TenantId" }
+      },
+      "if": { "properties": { "scope": { "const": "tenant" } }, "required": ["scope"] },
+      "then": { "required": ["tenant_id"] },
+      "else": { "not": { "required": ["tenant_id"] } }
+    },
+    "changes": { "$ref": "overlay-patch.schema.json#/$defs/Overrides" },
+    "new_packs": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "regions": {
+          "type": "object",
+          "propertyNames": { "type": "string", "pattern": "^[a-z]{2}$" },
+          "additionalProperties": { "$ref": "region.schema.json" }
+        },
+        "industries": {
+          "type": "object",
+          "propertyNames": { "$ref": "common.schema.json#/$defs/PackId" },
+          "additionalProperties": { "$ref": "industry.schema.json" }
+        }
+      }
+    }
+  }
+}

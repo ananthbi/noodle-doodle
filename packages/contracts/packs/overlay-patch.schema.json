@@ -1,0 +1,246 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://onboardkit.example/schemas/packs/overlay-patch.schema.json",
+  "title": "Pack patch (used by tenant overlays and proposals)",
+  "description": "Partial changes applied on top of the platform baseline by apply_overlay(). Scalars and map entries replace the base value. Every list is changed only through an explicit list operator: {add: [...]}, {remove: [...]}, {add, remove} together, or {replace: [...]} alone. A bare list is a validation error (ADR-0002; fixes the prototype's silent list replacement). Whether a patch loosens policy past the guardrails is decided by the engine comparing composed bundles, not by this schema.",
+  "$ref": "#/$defs/Overrides",
+  "$defs": {
+    "ListOp": {
+      "description": "Explicit list operator over strings. `replace` cannot be combined with `add`/`remove`.",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "add": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string" } },
+        "remove": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string" } },
+        "replace": { "type": "array", "uniqueItems": true, "items": { "type": "string" } }
+      },
+      "oneOf": [
+        { "required": ["replace"], "not": { "anyOf": [{ "required": ["add"] }, { "required": ["remove"] }] } },
+        { "anyOf": [{ "required": ["add"] }, { "required": ["remove"] }], "not": { "required": ["replace"] } }
+      ]
+    },
+    "CheckListOp": {
+      "allOf": [{ "$ref": "#/$defs/ListOp" }],
+      "properties": {
+        "add": { "items": { "$ref": "common.schema.json#/$defs/CheckName" } },
+        "remove": { "items": { "$ref": "common.schema.json#/$defs/CheckName" } },
+        "replace": { "items": { "$ref": "common.schema.json#/$defs/CheckName" } }
+      }
+    },
+    "PackIdListOp": {
+      "allOf": [{ "$ref": "#/$defs/ListOp" }],
+      "properties": {
+        "add": { "items": { "$ref": "common.schema.json#/$defs/PackId" } },
+        "remove": { "items": { "$ref": "common.schema.json#/$defs/PackId" } },
+        "replace": { "items": { "$ref": "common.schema.json#/$defs/PackId" } }
+      }
+    },
+    "CodeListOp": {
+      "allOf": [{ "$ref": "#/$defs/ListOp" }],
+      "properties": {
+        "add": { "items": { "$ref": "common.schema.json#/$defs/Code" } },
+        "remove": { "items": { "$ref": "common.schema.json#/$defs/Code" } },
+        "replace": { "items": { "$ref": "common.schema.json#/$defs/Code" } }
+      }
+    },
+    "KeywordListOp": {
+      "allOf": [{ "$ref": "#/$defs/ListOp" }],
+      "properties": {
+        "add": { "items": { "$ref": "common.schema.json#/$defs/Keyword" } },
+        "remove": { "items": { "$ref": "common.schema.json#/$defs/Keyword" } },
+        "replace": { "items": { "$ref": "common.schema.json#/$defs/Keyword" } }
+      }
+    },
+    "IntegrationIdListOp": {
+      "allOf": [{ "$ref": "#/$defs/ListOp" }],
+      "properties": {
+        "add": { "items": { "$ref": "common.schema.json#/$defs/IntegrationId" } },
+        "remove": { "items": { "$ref": "common.schema.json#/$defs/IntegrationId" } },
+        "replace": { "items": { "$ref": "common.schema.json#/$defs/IntegrationId" } }
+      }
+    },
+    "MccListOp": {
+      "allOf": [{ "$ref": "#/$defs/ListOp" }],
+      "properties": {
+        "add": { "items": { "pattern": "^[0-9]{4}$" } },
+        "remove": { "items": { "pattern": "^[0-9]{4}$" } },
+        "replace": { "items": { "pattern": "^[0-9]{4}$" } }
+      }
+    },
+    "ConditionListOp": {
+      "description": "Conditions are keyed by `code`: add/replace carry full conditions, remove carries codes.",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "add": { "type": "array", "minItems": 1, "items": { "$ref": "common.schema.json#/$defs/Condition" } },
+        "remove": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "common.schema.json#/$defs/Code" } },
+        "replace": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/Condition" } }
+      },
+      "oneOf": [
+        { "required": ["replace"], "not": { "anyOf": [{ "required": ["add"] }, { "required": ["remove"] }] } },
+        { "anyOf": [{ "required": ["add"] }, { "required": ["remove"] }], "not": { "required": ["replace"] } }
+      ]
+    },
+    "IntegrationListOp": {
+      "description": "Catalog entries are keyed by `id`: add/replace carry full entries, remove carries ids.",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "add": { "type": "array", "minItems": 1, "items": { "$ref": "common.schema.json#/$defs/Integration" } },
+        "remove": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "common.schema.json#/$defs/IntegrationId" } },
+        "replace": { "type": "array", "minItems": 1, "items": { "$ref": "common.schema.json#/$defs/Integration" } }
+      },
+      "oneOf": [
+        { "required": ["replace"], "not": { "anyOf": [{ "required": ["add"] }, { "required": ["remove"] }] } },
+        { "anyOf": [{ "required": ["add"] }, { "required": ["remove"] }], "not": { "required": ["replace"] } }
+      ]
+    },
+    "SegmentChecksPatch": {
+      "type": "object",
+      "propertyNames": { "$ref": "common.schema.json#/$defs/Segment" },
+      "additionalProperties": { "$ref": "#/$defs/CheckListOp" }
+    },
+    "CountryPatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "risk": { "$ref": "common.schema.json#/$defs/RiskPoints" },
+        "keywords": { "$ref": "#/$defs/KeywordListOp" },
+        "limits_minor": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "tier1_monthly": { "type": "integer", "minimum": 0 },
+            "tier2_monthly": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "documents": {
+          "type": "object",
+          "propertyNames": { "$ref": "common.schema.json#/$defs/CheckName" },
+          "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 200 }
+        },
+        "kyb_provider": { "type": "string", "enum": ["middesk", "persona"] },
+        "extra_checks": { "$ref": "#/$defs/CheckListOp" },
+        "segment_checks": { "$ref": "#/$defs/SegmentChecksPatch" },
+        "prohibited_industries": { "$ref": "#/$defs/PackIdListOp" },
+        "restricted_industries": { "$ref": "#/$defs/PackIdListOp" }
+      }
+    },
+    "RegionPatch": {
+      "description": "Changes to an existing region. Countries can be patched but not created here (adding a country is a proposal with new_packs or a baseline change).",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "risk": { "$ref": "common.schema.json#/$defs/RiskPoints" },
+        "base_checks": { "$ref": "#/$defs/CheckListOp" },
+        "segment_checks": { "$ref": "#/$defs/SegmentChecksPatch" },
+        "prohibited_industries": { "$ref": "#/$defs/PackIdListOp" },
+        "restricted_industries": { "$ref": "#/$defs/PackIdListOp" },
+        "countries": {
+          "type": "object",
+          "propertyNames": { "$ref": "common.schema.json#/$defs/CountryCode" },
+          "additionalProperties": { "$ref": "#/$defs/CountryPatch" }
+        }
+      }
+    },
+    "IndustryPatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "mcc": { "$ref": "#/$defs/MccListOp" },
+        "keywords": { "$ref": "#/$defs/KeywordListOp" },
+        "base_risk": { "$ref": "common.schema.json#/$defs/RiskPoints" },
+        "prohibited": { "type": "boolean" },
+        "requires_review": { "type": "boolean" },
+        "extra_checks": { "$ref": "#/$defs/CheckListOp" },
+        "integration_preferences": { "$ref": "#/$defs/IntegrationIdListOp" }
+      }
+    },
+    "SegmentPatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "risk": { "$ref": "common.schema.json#/$defs/RiskPoints" },
+        "keywords": { "$ref": "#/$defs/KeywordListOp" },
+        "limit_multiplier": { "type": "number", "exclusiveMinimum": 0, "maximum": 100 }
+      }
+    },
+    "PolicyPatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "thresholds": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "auto_approve_max": { "$ref": "common.schema.json#/$defs/RiskPoints" },
+            "conditional_max": { "$ref": "common.schema.json#/$defs/RiskPoints" }
+          }
+        },
+        "signal_weights": {
+          "type": "object",
+          "propertyNames": { "$ref": "common.schema.json#/$defs/Code" },
+          "additionalProperties": { "$ref": "common.schema.json#/$defs/RiskPoints" }
+        },
+        "force_review_signals": { "$ref": "#/$defs/CodeListOp" },
+        "industry_low_confidence_below": { "type": "number", "minimum": 0, "maximum": 1 },
+        "sanctions": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "review_min_score": { "type": "number", "minimum": 0, "maximum": 1 },
+            "auto_decline_min_score": { "type": "number", "minimum": 0, "maximum": 1 }
+          }
+        },
+        "tier2_conditions": { "$ref": "#/$defs/ConditionListOp" },
+        "post_review_conditions": { "$ref": "#/$defs/ConditionListOp" },
+        "review_sla_hours": { "type": "integer", "minimum": 1, "maximum": 720 },
+        "appeal_sla_business_days": { "type": "integer", "minimum": 1, "maximum": 60 },
+        "decision_templates": {
+          "description": "Override template copy by id (tenant branding/tone). Outcome and variables rules still apply.",
+          "type": "object",
+          "propertyNames": { "$ref": "common.schema.json#/$defs/TemplateId" },
+          "additionalProperties": { "$ref": "policy.schema.json#/$defs/DecisionTemplate" }
+        }
+      }
+    },
+    "Overrides": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "policy": { "$ref": "#/$defs/PolicyPatch" },
+        "regions": {
+          "type": "object",
+          "propertyNames": { "type": "string", "pattern": "^[a-z]{2}$" },
+          "additionalProperties": { "$ref": "#/$defs/RegionPatch" }
+        },
+        "industries": {
+          "type": "object",
+          "propertyNames": { "$ref": "common.schema.json#/$defs/PackId" },
+          "additionalProperties": { "$ref": "#/$defs/IndustryPatch" }
+        },
+        "segments": {
+          "type": "object",
+          "propertyNames": { "$ref": "common.schema.json#/$defs/Segment" },
+          "additionalProperties": { "$ref": "#/$defs/SegmentPatch" }
+        },
+        "integrations": { "$ref": "#/$defs/IntegrationListOp" }
+      }
+    }
+  }
+}

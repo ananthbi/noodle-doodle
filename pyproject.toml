@@ -1,0 +1,149 @@
+# OnboardKit uv workspace root (virtual: not built or published).
+# Owner: Contracts lane. Changes after M0 need a note in docs/plan/coordination.md.
+[project]
+name = "onboardkit-workspace"
+version = "0.0.0"
+description = "OnboardKit monorepo workspace root. Not a distributable package."
+requires-python = ">=3.12,<3.13"
+dependencies = []
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = [
+    "packages/policy",
+    "packages/core",
+    "packages/providers",
+    "packages/agents",
+    "services/api",
+    "services/worker",
+    "services/vault",
+    "services/fetcher",
+]
+
+# Inherited by every member that lists one of these as a dependency.
+[tool.uv.sources]
+onboardkit-policy = { workspace = true }
+onboardkit-core = { workspace = true }
+onboardkit-providers = { workspace = true }
+onboardkit-agents = { workspace = true }
+
+# Shared dev tooling. Installed by default with `uv sync --all-packages`.
+# Schemathesis and Spectral run via uvx/npx in CI so they don't widen this lock.
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.25",
+    "pytest-cov>=6.0",
+    "hypothesis>=6.120",
+    "respx>=0.22",
+    "aiosqlite>=0.20",
+    "fakeredis>=2.26",
+    "ruff>=0.8",
+    "mypy>=1.14",
+    "types-PyYAML>=6.0.12",
+    "types-jsonschema>=4.23",
+]
+
+# ---------------------------------------------------------------- ruff
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = [
+    "packages/policy/src",
+    "packages/core/src",
+    "packages/providers/src",
+    "packages/agents/src",
+    "services/api/src",
+    "services/worker/src",
+    "services/vault/src",
+    "services/fetcher/src",
+]
+extend-exclude = ["reference-prototype", "apps", "node_modules"]
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.ruff.lint]
+select = [
+    "E", "W",   # pycodestyle
+    "F",        # pyflakes
+    "I",        # isort
+    "B",        # bugbear
+    "UP",       # pyupgrade
+    "S",        # bandit (security)
+    "ASYNC",    # async pitfalls
+    "SIM",      # simplify
+    "C4",       # comprehensions
+    "DTZ",      # naive datetimes (timestamps are RFC 3339 UTC)
+    "T20",      # no print(); use structlog
+    "N",        # naming
+    "PT",       # pytest style
+    "RUF",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["S101", "S105", "S106"]
+
+[tool.ruff.lint.isort]
+known-first-party = [
+    "onboardkit_policy",
+    "onboardkit_core",
+    "onboardkit_providers",
+    "onboardkit_agents",
+    "onboardkit_api",
+    "onboardkit_worker",
+    "onboardkit_vault",
+    "onboardkit_fetcher",
+]
+
+# ---------------------------------------------------------------- mypy
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unreachable = true
+enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
+plugins = ["pydantic.mypy"]
+exclude = ["^reference-prototype/", "^apps/", "/node_modules/"]
+
+[[tool.mypy.overrides]]
+module = ["asyncpg", "asyncpg.*"]
+ignore_missing_imports = true
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true
+warn_required_dynamic_aliases = true
+
+# ---------------------------------------------------------------- pytest
+[tool.pytest.ini_options]
+minversion = "8.0"
+# Unit tests must pass with no Postgres/Redis. CI runs `-m integration` separately
+# (a later -m on the command line overrides this one).
+addopts = "-ra --strict-markers --import-mode=importlib -m 'not integration'"
+testpaths = ["packages", "services"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = [
+    "integration: needs real Postgres and/or Redis; runs in CI against service containers",
+]
+
+# ---------------------------------------------------------------- coverage
+[tool.coverage.run]
+branch = true
+source = [
+    "onboardkit_policy",
+    "onboardkit_core",
+    "onboardkit_providers",
+    "onboardkit_agents",
+    "onboardkit_api",
+    "onboardkit_worker",
+    "onboardkit_vault",
+    "onboardkit_fetcher",
+]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError", "\\.\\.\\."]

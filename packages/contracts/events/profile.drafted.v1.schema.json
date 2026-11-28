@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://onboardkit.example/schemas/events/profile.drafted.v1.schema.json",
+  "title": "com.onboardkit.profile.drafted.v1",
+  "description": "The intake agent produced a profile draft revision. Carries categorical facts only: no business name, description, URL or message text. LLM-derived facts here are unconfirmed and cannot move risk until profile.confirmed (ADR-0001).",
+  "allOf": [{ "$ref": "cloudevent-envelope.schema.json" }],
+  "properties": {
+    "type": { "const": "com.onboardkit.profile.drafted.v1" },
+    "source": { "const": "/onboardkit/worker" },
+    "dataschema": { "const": "https://onboardkit.example/schemas/events/profile.drafted.v1.schema.json#/$defs/data" },
+    "data": { "$ref": "#/$defs/data" }
+  },
+  "$defs": {
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "case_id",
+        "profile_revision",
+        "industry_id",
+        "industry_confidence",
+        "segment",
+        "country",
+        "channels",
+        "has_web_url",
+        "signal_codes",
+        "llm_provider"
+      ],
+      "properties": {
+        "case_id": { "$ref": "common.schema.json#/$defs/CaseId" },
+        "profile_revision": { "type": "integer", "minimum": 1 },
+        "industry_id": {
+          "oneOf": [{ "$ref": "common.schema.json#/$defs/PackId" }, { "type": "null" }]
+        },
+        "industry_confidence": {
+          "oneOf": [{ "type": "number", "minimum": 0, "maximum": 1 }, { "type": "null" }]
+        },
+        "segment": {
+          "oneOf": [{ "$ref": "common.schema.json#/$defs/Segment" }, { "type": "null" }]
+        },
+        "country": {
+          "oneOf": [{ "$ref": "common.schema.json#/$defs/CountryCode" }, { "type": "null" }]
+        },
+        "channels": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "common.schema.json#/$defs/Channel" }
+        },
+        "has_web_url": { "type": "boolean" },
+        "signal_codes": {
+          "description": "Escalation-only signals raised during intake (e.g. prompt_injection_suspected, industry_low_confidence).",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "common.schema.json#/$defs/Code" }
+        },
+        "llm_provider": { "type": "string", "enum": ["offline", "anthropic"] }
+      }
+    }
+  }
+}

@@ -1,0 +1,1573 @@
+openapi: 3.1.0
+jsonSchemaDialect: https://spec.openapis.org/oas/3.1/dialect/base
+info:
+  title: OnboardKit API
+  version: 0.1.0
+  summary: Merchant onboarding API (milestones M0-M1).
+  description: |
+    Public HTTP API served by `services/api` on port 8000. Spec-first: the implementation, the web client types
+    (openapi-typescript) and the Schemathesis contract run are all generated from or checked against this file.
+
+    **Conventions** (ADR-0009, docs/engineering-standards.md section 5)
+    - Errors are RFC 9457 `application/problem+json` (schema `Problem`). Clients branch on the stable `code`
+      member, never on `title` or `detail`.
+    - Every mutating `POST` requires an `Idempotency-Key` header (stored 24 h). A replay with the same key and the
+      same request body returns the stored response with `Idempotent-Replayed: true`. The same key with a different
+      body returns 422 `idempotency_key_reused`; a concurrent request with the same key returns 409
+      `idempotency_request_in_progress`; a missing key returns 400 `idempotency_key_missing`
+      (draft-ietf-httpapi-idempotency-key-header). The only exemption is the vendor webhook endpoint, which is
+      idempotent on the vendor's event id instead.
+    - IDs are prefixed UUIDv7 strings in canonical lowercase hyphenated form (`case_0193...`). The default tenant
+      is the literal `ten_default`. Timestamps are RFC 3339 UTC. Money is integer minor units + ISO 4217.
+      Countries are ISO 3166-1 alpha-2.
+    - **Tenant context comes from the verified token, never from the client** (ADR-0009, ADR-0016). No
+      tenant-scoped request body contains `tenant_id`. Anonymous sessions are bound to the tenant resolved
+      server-side from the request host (M1: always `ten_default`).
+    - Chat turns are asynchronous (ADR-0011): commands return `202` with an `event_cursor` in well under 300 ms,
+      and results arrive on the case's SSE stream.
+    - Merchant-facing views never expose risk scores, reason codes or vendor payloads.
+  contact:
+    name: OnboardKit platform team
+servers:
+  - url: http://localhost:8000
+    description: Local Docker Compose
+tags:
+  - name: sessions
+    description: Anonymous merchant sessions.
+  - name: cases
+    description: Merchant onboarding case commands and views.
+  - name: events
+    description: Server-sent case event stream.
+  - name: webhooks
+    description: Inbound, signature-verified vendor webhooks.
+  - name: admin
+    description: Platform-admin tenant management (minimal for M0).
+  - name: health
+    description: Liveness and readiness probes.
+
+paths:
+  /v1/sessions:
+    post:
+      operationId: createSession
+      tags: [sessions]
+      summary: Start an anonymous merchant session.
+      description: |
+        Creates a merchant, a case in status `intake`, and a short-lived session JWT bound to that case. Anonymous:
+        no credentials. The tenant is resolved server-side (M1: `ten_default`). Starts the case workflow.
+
+        Idempotency note: the session token is a bearer credential and is released at most once per
+        Idempotency-Key. Bearer credentials are never persisted in the idempotency store. A replay after a token
+        was released returns 409 `session_already_issued` (the client keeps the token it received, or starts over
+        with a new key). A replay after an attempt that released no token (e.g. 503 `dependency_unavailable`)
+        returns 201 with a token.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSessionRequest'
+      responses:
+        '201':
+          description: Session and case created.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /v1/cases/{case_id}:
+    get:
+      operationId: getCase
+      tags: [cases]
+      summary: Get the merchant view of a case.
+      description: |
+        Returns the merchant-facing projection of the case: status, the current profile draft or confirmed
+        profile, check progress, decision copy, the recommended integration, the payment link and go-live data.
+        A merchant session may only read its own case; any other case id returns 404 (no existence oracle).
+      security:
+        - sessionBearer: []
+      parameters:
+        - $ref: '#/components/parameters/CaseId'
+      responses:
+        '200':
+          description: The case.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CaseView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /v1/cases/{case_id}/messages:
+    post:
+      operationId: postMessage
+      tags: [cases]
+      summary: Send a merchant chat message.
+      description: |
+        Accepts a chat turn and signals the case workflow. Returns `202` with the event cursor to resume the SSE
+        stream from; the agent's reply and any profile draft arrive as `agent.message` and `profile.drafted`
+        events. Allowed while the case is `intake` or `awaiting_confirmation`. The message text is stored in the
+        case transcript only: it is never logged, never placed in workflow inputs and never sent to an LLM without
+        fencing (ADR-0001, ADR-0015 baseline).
+      security:
+        - sessionBearer: []
+      parameters:
+        - $ref: '#/components/parameters/CaseId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PostMessageRequest'
+      responses:
+        '202':
+          description: Accepted; results stream on the case event stream.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageAccepted'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /v1/cases/{case_id}/confirm:
+    post:
+      operationId: confirmProfile
+      tags: [cases]
+      summary: Confirm (and optionally edit) the drafted profile.
+      description: |
+        The merchant confirms the profile draft shown back to them (FR-1.3), optionally editing fields. Only
+        merchant-confirmed or vendor-verified facts may move risk (ADR-0001). `profile_revision` must equal the
+        case's current draft revision (optimistic concurrency); otherwise 409 `profile_revision_conflict`.
+        On success the workflow receives `merchant.confirmed`, pins the policy bundle hash on the case and starts
+        checks. Allowed only in status `awaiting_confirmation`.
+      security:
+        - sessionBearer: []
+      parameters:
+        - $ref: '#/components/parameters/CaseId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfirmProfileRequest'
+      responses:
+        '202':
+          description: Accepted; checks progress streams on the case event stream.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfirmAccepted'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /v1/cases/{case_id}/claim:
+    post:
+      operationId: claimCase
+      tags: [cases]
+      summary: Claim the anonymous session with an email magic link.
+      description: |
+        Starts the email magic-link claim (ADR-0010, N2). The email address is PII: the API tokenizes it in the
+        vault immediately and stores only the vault token; it is never logged. M1 stub behaviour: no email is
+        sent; in `ENV=local|test` the link is written to the api log (the link, never the address) and the claim
+        completes immediately (`claim_status: claimed`). Other environments return `link_sent`.
+      security:
+        - sessionBearer: []
+      parameters:
+        - $ref: '#/components/parameters/CaseId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClaimRequest'
+      responses:
+        '202':
+          description: Claim started (or completed, in local/test).
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimAccepted'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /v1/cases/{case_id}/events:
+    get:
+      operationId: streamCaseEvents
+      tags: [events]
+      summary: Stream case events (Server-Sent Events).
+      description: |
+        A `text/event-stream` of `CaseStreamEvent`s for one case. The server first replays persisted events
+        after the resume point from the `case_events` table, then switches to live delivery (Redis channel
+        `case:{case_id}`), with no gap and no duplicates (ordering is by the per-case sequence).
+
+        **Wire format** (one SSE message per event):
+        ```
+        id: <event cursor>
+        event: <CaseStreamEvent.type>
+        data: <CaseStreamEvent as compact JSON, single line>
+        ```
+        The server sends `retry: 3000` once at the start and a comment line (`: keepalive`) every 15 s.
+
+        **Resuming:** send `Last-Event-ID` (preferred, set automatically on reconnect) or the `cursor` query
+        parameter (e.g. the `event_cursor` from a 202 response). If both are present, `Last-Event-ID` wins. If the
+        cursor is unknown or too old to replay, the server sends one `stream.resync` event and the client should
+        re-read `GET /v1/cases/{case_id}`.
+
+        **Auth:** a bearer token in the `Authorization` header. Native `EventSource` cannot set headers, so clients
+        use a fetch-based SSE reader. Tokens in query strings are not accepted (they leak into logs).
+
+        The `200` schema below describes the sequence of event payloads for code generation; on the wire each item
+        is one SSE message as above.
+      security:
+        - sessionBearer: []
+      parameters:
+        - $ref: '#/components/parameters/CaseId'
+        - $ref: '#/components/parameters/LastEventId'
+        - $ref: '#/components/parameters/CursorQuery'
+      responses:
+        '200':
+          description: Event stream.
+          headers:
+            Cache-Control:
+              description: Always `no-store`.
+              schema:
+                type: string
+          content:
+            text/event-stream:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CaseStreamEvent'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /v1/webhooks/{vendor}:
+    post:
+      operationId: receiveVendorWebhook
+      tags: [webhooks]
+      summary: Receive a vendor webhook.
+      description: |
+        Server-to-server endpoint for vendor callbacks (and the mock vendor server, which signs exactly like the
+        vendor it emulates). Processing order: (1) verify the signature over the **raw** body with the vendor's
+        scheme, rejecting stale timestamps (5-minute window) with 401 `webhook_signature_invalid`; (2) de-duplicate
+        on the vendor's event id (a duplicate returns 200 `duplicate`); (3) resolve the case from the vendor
+        reference, record the receipt and signal the workflow with DBOS `send` (for example `payment.completed`).
+        Nothing is trusted or acted on before verification. The body is never logged and is not stored beyond
+        its SHA-256 and the minimal non-PII fields the workflow needs.
+
+        Signature schemes (vendor docs):
+        - `persona`: `Persona-Signature: t=<unix>,v1=<hex HMAC-SHA256 of "t.body">` (space-separated sets during
+          secret rotation). https://docs.withpersona.com/docs/webhooks-best-practices
+        - `paypal`: `PAYPAL-TRANSMISSION-ID`, `PAYPAL-TRANSMISSION-TIME`, `PAYPAL-CERT-URL`,
+          `PAYPAL-TRANSMISSION-SIG`, verified against `PAYPAL_WEBHOOK_ID` (sandbox: the
+          `/v1/notifications/verify-webhook-signature` API). https://developer.paypal.com/api/rest/webhooks/rest/
+        - `middesk`: reserved; not called in J1.
+
+        Exempt from `Idempotency-Key`: vendors do not send it, and de-duplication uses the vendor event id.
+      x-idempotency-exempt: true
+      security: []
+      parameters:
+        - name: vendor
+          in: path
+          required: true
+          description: Vendor that sent the webhook.
+          schema:
+            $ref: '#/components/schemas/WebhookVendor'
+      requestBody:
+        required: true
+        description: Vendor-defined JSON payload, verified against the raw bytes before parsing.
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Verified and accepted (or a verified duplicate).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookAck'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /v1/admin/tenants:
+    get:
+      operationId: listTenants
+      tags: [admin]
+      summary: List tenants.
+      description: Platform-admin only (`platform_admin` role). Cursor-paginated, ordered by creation time.
+      security:
+        - staffBearer: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/PageCursor'
+      responses:
+        '200':
+          description: A page of tenants.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TenantPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      operationId: createTenant
+      tags: [admin]
+      summary: Create a tenant.
+      description: |
+        Platform-admin only. Creates a tenant with the default configuration (FR-10.2): the `na` region, the
+        platform baseline bundle and an empty overlay. Written to the platform audit chain.
+      security:
+        - staffBearer: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTenantRequest'
+      responses:
+        '201':
+          description: Tenant created.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tenant'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /healthz:
+    get:
+      operationId: getHealthz
+      tags: [health]
+      summary: Liveness probe.
+      description: Returns 200 while the process is up. Performs no dependency checks.
+      security: []
+      responses:
+        '200':
+          description: Alive.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+
+  /readyz:
+    get:
+      operationId: getReadyz
+      tags: [health]
+      summary: Readiness probe.
+      description: Returns 200 when the database and Redis are reachable, otherwise 503 problem+json.
+      security: []
+      responses:
+        '200':
+          description: Ready.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Readiness'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+components:
+  securitySchemes:
+    sessionBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        Merchant session JWT returned by `POST /v1/sessions` (HS256, signed with `SESSION_JWT_SECRET`).
+        Claims: `iss` = `onboardkit-api`, `aud` = `onboardkit-merchant`, `sub` = merchant id (`mrc_...`),
+        `tid` = tenant id, `cid` = case id, `role` = `merchant`, `claimed` (boolean), `iat`, `exp` (24 h), `jti`.
+        The authz middleware sets the RLS tenant context from `tid`.
+    staffBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        Staff OIDC access token from `OIDC_ISSUER` with audience `OIDC_AUDIENCE`. Must carry role
+        `platform_admin` for `/v1/admin/**`. Tenant-scoped staff roles arrive in later milestones.
+
+  headers:
+    IdempotentReplayed:
+      description: Present and `true` when the response is a stored replay for a repeated Idempotency-Key.
+      schema:
+        type: boolean
+    RetryAfter:
+      description: Seconds to wait before retrying.
+      schema:
+        type: integer
+        minimum: 0
+
+  parameters:
+    CaseId:
+      name: case_id
+      in: path
+      required: true
+      description: Case id (`case_` + UUIDv7).
+      schema:
+        $ref: '#/components/schemas/CaseId'
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: |
+        Client-generated unique key for this logical operation (UUIDv4 or UUIDv7 recommended). Sent as a bare
+        token or as an RFC 9651 sf-string (quoted); both are accepted. Scoped to (tenant, principal, method,
+        route); retained 24 h.
+      schema:
+        type: string
+        minLength: 16
+        maxLength: 255
+        pattern: '^"?[A-Za-z0-9._:-]{16,253}"?$'
+      example: 0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+    LastEventId:
+      name: Last-Event-ID
+      in: header
+      required: false
+      description: SSE resume point (the `id` of the last event the client processed).
+      schema:
+        $ref: '#/components/schemas/EventCursor'
+    CursorQuery:
+      name: cursor
+      in: query
+      required: false
+      description: Alternative SSE resume point (for example the `event_cursor` from a 202 response).
+      schema:
+        $ref: '#/components/schemas/EventCursor'
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Page size.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    PageCursor:
+      name: cursor
+      in: query
+      required: false
+      description: Opaque cursor from a previous page's `next_cursor`.
+      schema:
+        type: string
+        maxLength: 512
+
+  responses:
+    BadRequest:
+      description: Malformed request, missing Idempotency-Key, or invalid parameters.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://onboardkit.example/problems/idempotency_key_missing
+            title: Idempotency-Key header is required
+            status: 400
+            code: idempotency_key_missing
+    Unauthorized:
+      description: Missing or invalid credentials, or an invalid webhook signature.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Forbidden:
+      description: Authenticated but not allowed (role or tenant).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: Not found, or not visible to this principal.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Conflict:
+      description: |
+        State conflict (`case_state_conflict`, `profile_revision_conflict`, `tenant_slug_taken`), a concurrent
+        request with the same Idempotency-Key (`idempotency_request_in_progress`), or a session replay after the
+        token was already released (`session_already_issued`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    PayloadTooLarge:
+      description: Request body exceeds the limit (64 KiB for API commands, 256 KiB for webhooks).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    UnsupportedMediaType:
+      description: Content-Type is not `application/json`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    UnprocessableContent:
+      description: Body failed validation (`validation_failed`, with `errors`) or the Idempotency-Key was reused with a different body (`idempotency_key_reused`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://onboardkit.example/problems/validation_failed
+            title: Request body failed validation
+            status: 422
+            code: validation_failed
+            errors:
+              - pointer: /text
+                detail: must not be empty
+    TooManyRequests:
+      description: Rate limit exceeded for this principal.
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    InternalError:
+      description: Unexpected error. No internals are disclosed; quote `trace_id` when reporting.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    ServiceUnavailable:
+      description: A dependency is unavailable (`dependency_unavailable`). Retry later.
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+
+  schemas:
+    # ------------------------------------------------------------ primitives
+    CaseId:
+      description: Case id.
+      type: string
+      pattern: '^case_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+      examples:
+        - case_0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+    MerchantId:
+      description: Merchant id. Also the vault subject id for the merchant's PII.
+      type: string
+      pattern: '^mrc_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+    TenantId:
+      description: Tenant id. `ten_default` is the seeded default tenant.
+      type: string
+      pattern: '^ten_(default|[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$'
+    MessageId:
+      description: Chat message id.
+      type: string
+      pattern: '^msg_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+    EventCursor:
+      description: |
+        Opaque per-case event cursor. Today it is the decimal per-case sequence number, but clients must treat
+        it as opaque and only echo it back.
+      type: string
+      minLength: 1
+      maxLength: 64
+      pattern: '^[A-Za-z0-9_-]+$'
+    Timestamp:
+      description: RFC 3339 timestamp in UTC.
+      type: string
+      format: date-time
+    CountryCode:
+      description: ISO 3166-1 alpha-2 country code.
+      type: string
+      pattern: '^[A-Z]{2}$'
+    CurrencyCode:
+      description: ISO 4217 currency code.
+      type: string
+      pattern: '^[A-Z]{3}$'
+    Money:
+      description: Amount in integer minor units with its ISO 4217 currency.
+      type: object
+      additionalProperties: false
+      required: [amount_minor, currency]
+      properties:
+        amount_minor:
+          type: integer
+          minimum: 0
+        currency:
+          $ref: '#/components/schemas/CurrencyCode'
+    Segment:
+      description: Merchant segment (pack ids).
+      type: string
+      enum: [sole_prop, smb, enterprise]
+    Channel:
+      description: Sales channel.
+      type: string
+      enum: [social, in_person, website, invoice, platform, api]
+    CheckName:
+      description: |
+        Check type id from the policy packs. Known values in M1: identity, sanctions, web_presence, tax_id,
+        business_registration, business_number, beneficial_owners, financial_statements,
+        product_lab_certificates, refund_policy.
+      type: string
+      pattern: '^[a-z][a-z0-9_]{1,63}$'
+    CheckStatus:
+      description: |
+        Check lifecycle status. `pending` and `action_required` are in-flight states; the rest are terminal
+        results (`CheckResult.status` in onboardkit_policy uses the terminal subset).
+      type: string
+      enum: [pending, action_required, pass, warn, review, fail, needs_document, error]
+    Tier:
+      description: Policy tier produced only by the policy engine (ADR-0001).
+      type: string
+      enum: [T1_AUTO_APPROVE, T2_CONDITIONAL, T3_REVIEW, DECLINE]
+    CaseStatus:
+      description: |
+        Case lifecycle. `intake` (chatting) -> `awaiting_confirmation` (draft shown) -> `verifying` (checks)
+        -> `awaiting_payment` (T1/T2, payment link issued) -> `live`. `in_review` for T3 (and every fail-closed
+        path), `declined` for legal-prohibition declines only, `waitlisted` for unsupported countries or
+        segments.
+      type: string
+      enum: [intake, awaiting_confirmation, verifying, in_review, awaiting_payment, live, declined, waitlisted]
+    WebhookVendor:
+      description: Vendors that may call the webhook endpoint.
+      type: string
+      enum: [paypal, persona, middesk]
+
+    # ------------------------------------------------------------ problem details
+    Problem:
+      description: |
+        RFC 9457 problem details. `type` is a stable URI per problem kind
+        (`https://onboardkit.example/problems/<code>`); `code` is the stable machine-readable identifier clients
+        should branch on. Never contains stack traces, SQL, vendor payloads or PII.
+      type: object
+      additionalProperties: true
+      required: [type, title, status, code]
+      properties:
+        type:
+          type: string
+          format: uri-reference
+          default: about:blank
+        title:
+          type: string
+          maxLength: 200
+        status:
+          type: integer
+          minimum: 400
+          maximum: 599
+        detail:
+          type: string
+          maxLength: 1000
+        instance:
+          type: string
+          format: uri-reference
+        code:
+          $ref: '#/components/schemas/ProblemCode'
+        trace_id:
+          description: W3C trace id for support correlation.
+          type: string
+          pattern: '^[0-9a-f]{32}$'
+        errors:
+          description: Field-level validation errors (for `validation_failed`).
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/FieldError'
+    ProblemCode:
+      description: Stable problem codes. Adding a code is a minor change; removing or renaming one is breaking.
+      type: string
+      enum:
+        - malformed_request
+        - validation_failed
+        - unauthenticated
+        - forbidden
+        - not_found
+        - idempotency_key_missing
+        - idempotency_key_reused
+        - idempotency_request_in_progress
+        - session_already_issued
+        - case_state_conflict
+        - profile_revision_conflict
+        - tenant_slug_taken
+        - payload_too_large
+        - unsupported_media_type
+        - rate_limited
+        - webhook_signature_invalid
+        - webhook_vendor_unknown
+        - dependency_unavailable
+        - internal_error
+    FieldError:
+      description: One validation error, located by RFC 6901 JSON Pointer into the request body.
+      type: object
+      additionalProperties: false
+      required: [pointer, detail]
+      properties:
+        pointer:
+          type: string
+          maxLength: 200
+        detail:
+          type: string
+          maxLength: 300
+
+    # ------------------------------------------------------------ sessions
+    CreateSessionRequest:
+      description: Optional client hints. Contains no tenant and no PII.
+      type: object
+      additionalProperties: false
+      properties:
+        locale:
+          description: BCP 47 language tag for templated copy.
+          type: string
+          pattern: '^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$'
+          default: en-US
+    Session:
+      description: A new anonymous merchant session.
+      type: object
+      additionalProperties: false
+      required: [case_id, merchant_id, session_token, token_type, expires_at, event_cursor]
+      properties:
+        case_id:
+          $ref: '#/components/schemas/CaseId'
+        merchant_id:
+          $ref: '#/components/schemas/MerchantId'
+        session_token:
+          description: Bearer JWT for `sessionBearer`. Treat as a secret; do not persist in localStorage.
+          type: string
+          minLength: 20
+          maxLength: 4096
+        token_type:
+          type: string
+          const: Bearer
+        expires_at:
+          $ref: '#/components/schemas/Timestamp'
+        event_cursor:
+          $ref: '#/components/schemas/EventCursor'
+
+    # ------------------------------------------------------------ commands
+    PostMessageRequest:
+      description: One merchant chat turn.
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 4000
+    MessageAccepted:
+      description: The turn was accepted for asynchronous processing.
+      type: object
+      additionalProperties: false
+      required: [message_id, event_cursor]
+      properties:
+        message_id:
+          $ref: '#/components/schemas/MessageId'
+        event_cursor:
+          $ref: '#/components/schemas/EventCursor'
+    ProfileEdits:
+      description: |
+        Merchant edits applied at confirmation. Omitted fields keep the drafted value. Contains no decision,
+        tier, score or limit fields (ADR-0001).
+      type: object
+      additionalProperties: false
+      properties:
+        business_name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 2000
+        industry_id:
+          type: string
+          pattern: '^[a-z_][a-z0-9_]{1,63}$'
+        segment:
+          $ref: '#/components/schemas/Segment'
+        country:
+          $ref: '#/components/schemas/CountryCode'
+        channels:
+          type: array
+          maxItems: 6
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/Channel'
+        web_url:
+          type: string
+          format: uri
+          maxLength: 2048
+        expected_monthly_volume:
+          $ref: '#/components/schemas/Money'
+    ConfirmProfileRequest:
+      description: Confirmation of a specific draft revision.
+      type: object
+      additionalProperties: false
+      required: [profile_revision]
+      properties:
+        profile_revision:
+          type: integer
+          minimum: 1
+        edits:
+          $ref: '#/components/schemas/ProfileEdits'
+    ConfirmAccepted:
+      description: The confirmation was accepted.
+      type: object
+      additionalProperties: false
+      required: [profile_revision, event_cursor]
+      properties:
+        profile_revision:
+          description: The confirmed revision (incremented if edits were applied).
+          type: integer
+          minimum: 1
+        event_cursor:
+          $ref: '#/components/schemas/EventCursor'
+    ClaimRequest:
+      description: Email to send the magic link to. PII; tokenized in the vault on receipt.
+      type: object
+      additionalProperties: false
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+    ClaimAccepted:
+      description: Claim progress.
+      type: object
+      additionalProperties: false
+      required: [claim_status]
+      properties:
+        claim_status:
+          type: string
+          enum: [link_sent, claimed]
+
+    # ------------------------------------------------------------ case view
+    MerchantProfileView:
+      description: The drafted or confirmed business profile, as shown back to the merchant.
+      type: object
+      additionalProperties: false
+      required: [channels]
+      properties:
+        business_name:
+          type: [string, 'null']
+          maxLength: 200
+        description:
+          type: [string, 'null']
+          maxLength: 2000
+        industry_id:
+          type: [string, 'null']
+          pattern: '^[a-z_][a-z0-9_]{1,63}$'
+        segment:
+          oneOf:
+            - $ref: '#/components/schemas/Segment'
+            - type: 'null'
+        country:
+          oneOf:
+            - $ref: '#/components/schemas/CountryCode'
+            - type: 'null'
+        channels:
+          type: array
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/Channel'
+        web_url:
+          type: [string, 'null']
+          format: uri
+          maxLength: 2048
+        expected_monthly_volume:
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - type: 'null'
+    CheckView:
+      description: Merchant-facing progress of one required check.
+      type: object
+      additionalProperties: false
+      required: [check, status]
+      properties:
+        check:
+          $ref: '#/components/schemas/CheckName'
+        status:
+          $ref: '#/components/schemas/CheckStatus'
+        action_url:
+          description: Hosted vendor flow the merchant must complete (e.g. the identity inquiry), when `action_required`.
+          type: [string, 'null']
+          format: uri
+        completed_at:
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+    DecisionCondition:
+      description: A condition attached to a T2 approval, rendered from a pack template.
+      type: object
+      additionalProperties: false
+      required: [code, text]
+      properties:
+        code:
+          type: string
+          pattern: '^[a-z][a-z0-9_]{1,63}$'
+        text:
+          type: string
+          maxLength: 500
+    DecisionView:
+      description: |
+        Merchant-facing decision. Copy comes only from pack decision templates (FR-1.7). Risk score, reason
+        codes and check details are deliberately absent.
+      type: object
+      additionalProperties: false
+      required: [tier, template_id, message, conditions, decided_at, bundle_version]
+      properties:
+        tier:
+          $ref: '#/components/schemas/Tier'
+        template_id:
+          type: string
+          pattern: '^[a-z][a-z0-9_.]{1,63}$'
+        message:
+          type: string
+          maxLength: 2000
+        monthly_limit:
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - type: 'null'
+        conditions:
+          type: array
+          items:
+            $ref: '#/components/schemas/DecisionCondition'
+        decided_at:
+          $ref: '#/components/schemas/Timestamp'
+        bundle_version:
+          description: Pinned policy bundle version (`<semver>+<hash[:12]>`).
+          type: string
+          pattern: '^[0-9]+\.[0-9]+\.[0-9]+\+[0-9a-f]{12}$'
+    IntegrationOption:
+      description: One integration from the pack catalog.
+      type: object
+      additionalProperties: false
+      required: [id, name, effort, time_to_live, description]
+      properties:
+        id:
+          type: string
+          pattern: '^[a-z][a-z0-9_]{1,63}$'
+        name:
+          type: string
+          maxLength: 100
+        effort:
+          type: string
+          maxLength: 50
+        time_to_live:
+          type: string
+          maxLength: 50
+        description:
+          type: string
+          maxLength: 300
+    IntegrationRecommendation:
+      description: Ranked integrations for this merchant.
+      type: object
+      additionalProperties: false
+      required: [primary, alternatives]
+      properties:
+        primary:
+          $ref: '#/components/schemas/IntegrationOption'
+        alternatives:
+          type: array
+          maxItems: 5
+          items:
+            $ref: '#/components/schemas/IntegrationOption'
+    PaymentView:
+      description: The sandbox test payment used to go live.
+      type: object
+      additionalProperties: false
+      required: [status, amount, sandbox]
+      properties:
+        status:
+          type: string
+          enum: [link_created, completed, expired]
+        approve_url:
+          type: [string, 'null']
+          format: uri
+        amount:
+          $ref: '#/components/schemas/Money'
+        sandbox:
+          type: boolean
+        completed_at:
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+    CaseView:
+      description: Merchant-facing projection of a case.
+      type: object
+      additionalProperties: false
+      required: [id, status, created_at, updated_at, claimed, profile_revision, required_checks, checks, last_event_cursor]
+      properties:
+        id:
+          $ref: '#/components/schemas/CaseId'
+        status:
+          $ref: '#/components/schemas/CaseStatus'
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+        updated_at:
+          $ref: '#/components/schemas/Timestamp'
+        claimed:
+          type: boolean
+        profile:
+          oneOf:
+            - $ref: '#/components/schemas/MerchantProfileView'
+            - type: 'null'
+        profile_revision:
+          description: 0 until the first draft exists.
+          type: integer
+          minimum: 0
+        profile_confirmed_at:
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+        required_checks:
+          description: Checks the pinned policy requires (empty until confirmation).
+          type: array
+          items:
+            $ref: '#/components/schemas/CheckName'
+        checks:
+          type: array
+          items:
+            $ref: '#/components/schemas/CheckView'
+        decision:
+          oneOf:
+            - $ref: '#/components/schemas/DecisionView'
+            - type: 'null'
+        integration:
+          oneOf:
+            - $ref: '#/components/schemas/IntegrationRecommendation'
+            - type: 'null'
+        payment:
+          oneOf:
+            - $ref: '#/components/schemas/PaymentView'
+            - type: 'null'
+        live_at:
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+        ttft_seconds:
+          description: Time to first transaction (case creation to verified first payment), in seconds.
+          type: [number, 'null']
+          minimum: 0
+        last_event_cursor:
+          $ref: '#/components/schemas/EventCursor'
+
+    # ------------------------------------------------------------ SSE events
+    StreamEventBase:
+      description: Fields common to every case stream event.
+      type: object
+      required: [id, type, case_id, occurred_at, data]
+      properties:
+        id:
+          $ref: '#/components/schemas/EventCursor'
+        type:
+          type: string
+        case_id:
+          $ref: '#/components/schemas/CaseId'
+        occurred_at:
+          $ref: '#/components/schemas/Timestamp'
+        data:
+          type: object
+    CaseCreatedStreamEvent:
+      description: The case was created.
+      allOf:
+        - $ref: '#/components/schemas/StreamEventBase'
+        - type: object
+          properties:
+            type:
+              const: case.created
+            data:
+              type: object
+              additionalProperties: false
+    AgentMessageStreamEvent:
+      description: |
+        A reply from the onboarding assistant. Persisted events reference `message_id` only; the API hydrates
+        `text` from the case transcript when streaming to the case's own session.
+      allOf:
+        - $ref: '#/components/schemas/StreamEventBase'
+        - type: object
+          properties:
+            type:
+              const: agent.message
+            data:
+              type: object
+              additionalProperties: false
+              required: [message_id, text]
+              properties:
+                message_id:
+                  $ref: '#/components/schemas/MessageId'
+                text:
+                  type: string
+                  maxLength: 4000
+                template_id:
+                  type: [string, 'null']
+                  maxLength: 64
+    ProfileDraftedStreamEvent:
+      description: A new profile draft revision is ready; re-read the case to show it.
+      allOf:
+        - $ref: '#/components/schemas/StreamEventBase'
+        - type: object
+          properties:
+            type:
+              const: profile.drafted
+            data:
+              type: object
+              additionalProperties: false
+              required: [profile_revision]
+              properties:
+                profile_revision:
+                  type: integer
+                  minimum: 1
+    ProfileConfirmedStreamEvent:
+      description: The merchant confirmed the profile and the policy bundle was pinned.
+      allOf:
+        - $ref: '#/components/schemas/StreamEventBase'
+        - type: object
+          properties:
+            type:
+              const: profile.confirmed
+            data:
+              type: object
+              additionalProperties: false
+              required: [profile_revision, bundle_version, required_checks]
+              properties:
+                profile_revision:
+                  type: integer
+                  minimum: 1
+                bundle_version:
+                  type: string
+                  maxLength: 64
+                required_checks:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/CheckName'
+    CheckStartedStreamEvent:
+      description: A check started.
+      allOf:
+        - $ref: '#/components/schemas/StreamEventBase'
+        - type: object
+          properties:
+            type:
+              const: check.started
+            data:
+              type: object
+              additionalProperties: false
+              required: [check]
+              properties:
+                check:
+                  $ref: '#/components/schemas/CheckName'
+    CheckActionRequiredStreamEvent:
+      description: The merchant must complete a hosted vendor flow (e.g. identity verification).
+      allOf:
+        - $ref: '#/components/schemas/StreamEventBase'
+        - type: object
+          properties:
+            type:
+              const: check.action_required
+            data:
+              type: object
+              additionalProperties: false
+              required: [check, action_url]
+              properties:
+                check:
+                  $ref: '#/components/schemas/CheckName'
+                action_url:
+                  type: string
+                  format: uri
+    CheckCompletedStreamEvent:
+      description: A check reached a terminal status.
+      allOf:
+        - $ref: '#/components/schemas/StreamEventBase'
+        - type: object
+          properties:
+            type:
+              const: check.completed
+            data:
+              type: object
+              additionalProperties: false
+              required: [check, status]
+              properties:
+                check:
+                  $ref: '#/components/schemas/CheckName'
+                status:
+                  type: string
+                  enum: [pass, warn, review, fail, needs_document, error]
+    CaseDecidedStreamEvent:
+      description: The policy engine decided. Copy is template-rendered.
+      allOf:
+        - $ref: '#/components/schemas/StreamEventBase'
+        - type: object
+          properties:
+            type:
+              const: case.decided
+            data:
+              type: object
+              additionalProperties: false
+              required: [tier, template_id, message]
+              properties:
+                tier:
+                  $ref: '#/components/schemas/Tier'
+                template_id:
+                  type: string
+                  maxLength: 64
+                message:
+                  type: string
+                  maxLength: 2000
+                monthly_limit:
+                  oneOf:
+                    - $ref: '#/components/schemas/Money'
+                    - type: 'null'
+    IntegrationRecommendedStreamEvent:
+      description: Integrations were ranked; re-read the case for details.
+      allOf:
+        - $ref: '#/components/schemas/StreamEventBase'
+        - type: object
+          properties:
+            type:
+              const: integration.recommended
+            data:
+              type: object
+              additionalProperties: false
+              required: [primary_integration_id]
+              properties:
+                primary_integration_id:
+                  type: string
+                  maxLength: 64
+    PaymentLinkCreatedStreamEvent:
+      description: The sandbox test payment link is ready.
+      allOf:
+        - $ref: '#/components/schemas/StreamEventBase'
+        - type: object
+          properties:
+            type:
+              const: payment.link_created
+            data:
+              type: object
+              additionalProperties: false
+              required: [approve_url, amount]
+              properties:
+                approve_url:
+                  type: string
+                  format: uri
+                amount:
+                  $ref: '#/components/schemas/Money'
+    PaymentCompletedStreamEvent:
+      description: A verified payment webhook arrived.
+      allOf:
+        - $ref: '#/components/schemas/StreamEventBase'
+        - type: object
+          properties:
+            type:
+              const: payment.completed
+            data:
+              type: object
+              additionalProperties: false
+              required: [amount]
+              properties:
+                amount:
+                  $ref: '#/components/schemas/Money'
+    CaseLiveStreamEvent:
+      description: The merchant is live; TTFT recorded.
+      allOf:
+        - $ref: '#/components/schemas/StreamEventBase'
+        - type: object
+          properties:
+            type:
+              const: case.live
+            data:
+              type: object
+              additionalProperties: false
+              required: [ttft_seconds]
+              properties:
+                ttft_seconds:
+                  type: number
+                  minimum: 0
+    CaseWaitlistedStreamEvent:
+      description: The merchant's country or segment is not supported yet.
+      allOf:
+        - $ref: '#/components/schemas/StreamEventBase'
+        - type: object
+          properties:
+            type:
+              const: case.waitlisted
+            data:
+              type: object
+              additionalProperties: false
+              required: [template_id, message]
+              properties:
+                template_id:
+                  type: string
+                  maxLength: 64
+                message:
+                  type: string
+                  maxLength: 2000
+    StreamResyncEvent:
+      description: The resume cursor could not be replayed; re-read the case and continue from `id`.
+      allOf:
+        - $ref: '#/components/schemas/StreamEventBase'
+        - type: object
+          properties:
+            type:
+              const: stream.resync
+            data:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              properties:
+                reason:
+                  type: string
+                  enum: [cursor_unknown, cursor_expired]
+    CaseStreamEvent:
+      description: One event on the case stream, discriminated by `type`.
+      oneOf:
+        - $ref: '#/components/schemas/CaseCreatedStreamEvent'
+        - $ref: '#/components/schemas/AgentMessageStreamEvent'
+        - $ref: '#/components/schemas/ProfileDraftedStreamEvent'
+        - $ref: '#/components/schemas/ProfileConfirmedStreamEvent'
+        - $ref: '#/components/schemas/CheckStartedStreamEvent'
+        - $ref: '#/components/schemas/CheckActionRequiredStreamEvent'
+        - $ref: '#/components/schemas/CheckCompletedStreamEvent'
+        - $ref: '#/components/schemas/CaseDecidedStreamEvent'
+        - $ref: '#/components/schemas/IntegrationRecommendedStreamEvent'
+        - $ref: '#/components/schemas/PaymentLinkCreatedStreamEvent'
+        - $ref: '#/components/schemas/PaymentCompletedStreamEvent'
+        - $ref: '#/components/schemas/CaseLiveStreamEvent'
+        - $ref: '#/components/schemas/CaseWaitlistedStreamEvent'
+        - $ref: '#/components/schemas/StreamResyncEvent'
+      discriminator:
+        propertyName: type
+        mapping:
+          case.created: '#/components/schemas/CaseCreatedStreamEvent'
+          agent.message: '#/components/schemas/AgentMessageStreamEvent'
+          profile.drafted: '#/components/schemas/ProfileDraftedStreamEvent'
+          profile.confirmed: '#/components/schemas/ProfileConfirmedStreamEvent'
+          check.started: '#/components/schemas/CheckStartedStreamEvent'
+          check.action_required: '#/components/schemas/CheckActionRequiredStreamEvent'
+          check.completed: '#/components/schemas/CheckCompletedStreamEvent'
+          case.decided: '#/components/schemas/CaseDecidedStreamEvent'
+          integration.recommended: '#/components/schemas/IntegrationRecommendedStreamEvent'
+          payment.link_created: '#/components/schemas/PaymentLinkCreatedStreamEvent'
+          payment.completed: '#/components/schemas/PaymentCompletedStreamEvent'
+          case.live: '#/components/schemas/CaseLiveStreamEvent'
+          case.waitlisted: '#/components/schemas/CaseWaitlistedStreamEvent'
+          stream.resync: '#/components/schemas/StreamResyncEvent'
+
+    # ------------------------------------------------------------ webhooks
+    WebhookAck:
+      description: Webhook receipt acknowledgement.
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [accepted, duplicate]
+
+    # ------------------------------------------------------------ admin
+    CreateTenantRequest:
+      description: New tenant. Gets the default configuration (FR-10.2).
+      type: object
+      additionalProperties: false
+      required: [slug, display_name]
+      properties:
+        slug:
+          type: string
+          pattern: '^[a-z][a-z0-9-]{2,62}$'
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 120
+    Tenant:
+      description: A tenant.
+      type: object
+      additionalProperties: false
+      required: [id, slug, display_name, status, created_at]
+      properties:
+        id:
+          $ref: '#/components/schemas/TenantId'
+        slug:
+          type: string
+          pattern: '^[a-z][a-z0-9-]{2,62}$'
+        display_name:
+          type: string
+          maxLength: 120
+        status:
+          type: string
+          enum: [active, suspended, offboarded]
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+    TenantPage:
+      description: A cursor page of tenants.
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/Tenant'
+        next_cursor:
+          description: Cursor for the next page, or null at the end.
+          type: [string, 'null']
+          maxLength: 512
+
+    # ------------------------------------------------------------ health
+    Health:
+      description: Liveness response.
+      type: object
+      additionalProperties: false
+      required: [status, service, version]
+      properties:
+        status:
+          type: string
+          const: ok
+        service:
+          type: string
+          maxLength: 32
+        version:
+          type: string
+          maxLength: 64
+    Readiness:
+      description: Readiness response with per-dependency status.
+      type: object
+      additionalProperties: false
+      required: [status, checks]
+      properties:
+        status:
+          type: string
+          const: ready
+        checks:
+          type: object
+          additionalProperties:
+            type: string
+            enum: [ok]

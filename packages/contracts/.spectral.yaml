@@ -1,0 +1,103 @@
+# Spectral ruleset for packages/contracts/openapi.yaml.
+# Run: npx --yes @stoplight/spectral-cli@6 lint packages/contracts/openapi.yaml
+# (Spectral picks up this file automatically when run from packages/contracts; from the repo root pass
+#  --ruleset packages/contracts/.spectral.yaml.)
+# Encodes ADR-0009 and docs/engineering-standards.md section 5.
+extends:
+  - [spectral:oas, recommended]
+
+rules:
+  # No licence has been chosen for the repo yet; re-enable once one is.
+  info-license: off
+  license-url: off
+
+  okit-problem-json-on-errors:
+    description: Every 4xx/5xx response must be RFC 9457 application/problem+json.
+    message: '{{path}}: error responses must use application/problem+json (RFC 9457).'
+    severity: error
+    given: $.paths[*][*].responses[?(@property.match(/^[45]/))]
+    then:
+      function: schema
+      functionOptions:
+        schema:
+          type: object
+          required: [content]
+          properties:
+            content:
+              type: object
+              required: [application/problem+json]
+              additionalProperties: false
+              properties:
+                application/problem+json:
+                  type: object
+                  required: [schema]
+
+  okit-idempotency-key-on-post:
+    description: >-
+      Every mutating POST must require the Idempotency-Key header, unless it is explicitly marked
+      x-idempotency-exempt (vendor webhooks, which de-duplicate on the vendor event id).
+    message: '{{path}}: POST must declare a required Idempotency-Key header parameter.'
+    severity: error
+    given: $.paths[*].post
+    then:
+      function: schema
+      functionOptions:
+        schema:
+          anyOf:
+            - type: object
+              required: [x-idempotency-exempt]
+              properties:
+                x-idempotency-exempt:
+                  const: true
+            - type: object
+              required: [parameters]
+              properties:
+                parameters:
+                  type: array
+                  contains:
+                    type: object
+                    required: [name, in, required]
+                    properties:
+                      name:
+                        const: Idempotency-Key
+                      in:
+                        const: header
+                      required:
+                        const: true
+
+  okit-idempotency-exempt-only-webhooks:
+    description: Only webhook endpoints may opt out of Idempotency-Key.
+    message: '{{path}}: x-idempotency-exempt is only allowed under /v1/webhooks/.'
+    severity: error
+    given: $.paths[?(@property.match(/^\/(?!v1\/webhooks\/)/))][*]
+    then:
+      field: x-idempotency-exempt
+      function: falsy
+
+  okit-no-tenant-id-in-tenant-scoped-bodies:
+    description: >-
+      Tenant context comes from the verified token (ADR-0009, ADR-0016). Request bodies outside
+      /v1/admin/ must not carry tenant_id (prevents cross-tenant mass assignment).
+    message: '{{path}}: tenant_id is not allowed in tenant-scoped request bodies.'
+    severity: error
+    given: $.paths[?(@property.match(/^\/(?!v1\/admin\/)/))][*].requestBody.content[*].schema.properties
+    then:
+      field: tenant_id
+      function: falsy
+
+  okit-operation-id-camel-case:
+    description: operationIds are lowerCamelCase (used for generated client method names).
+    severity: error
+    given: $.paths[*][*].operationId
+    then:
+      function: casing
+      functionOptions:
+        type: camel
+
+  okit-bearer-security-on-v1:
+    description: Every /v1 operation declares security explicitly (an empty list means deliberately public).
+    severity: error
+    given: $.paths[?(@property.match(/^\/v1\//))][*]
+    then:
+      field: security
+      function: truthy

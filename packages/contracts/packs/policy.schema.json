@@ -1,0 +1,150 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://onboardkit.example/schemas/packs/policy.schema.json",
+  "title": "Global policy",
+  "description": "Thresholds, signal weights, sanctions thresholds, conditions and decision templates shared by every region and industry (ADR-0001, ADR-0002). Cross-field rules the validator CLI enforces (JSON Schema cannot): auto_approve_max <= conditional_max; sanctions.review_min_score < sanctions.auto_decline_min_score; every force_review signal has a weight; every template_id referenced by a condition exists in decision_templates; the required templates listed in $defs/RequiredTemplates exist.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "version",
+    "thresholds",
+    "signal_weights",
+    "force_review_signals",
+    "industry_low_confidence_below",
+    "sanctions",
+    "tier2_conditions",
+    "post_review_conditions",
+    "review_sla_hours",
+    "appeal_sla_business_days",
+    "decision_templates"
+  ],
+  "properties": {
+    "schema_version": { "$ref": "common.schema.json#/$defs/SchemaVersion" },
+    "version": {
+      "description": "Semver label of the platform baseline. bundle.version = <version>+<bundle hash[:12]>.",
+      "$ref": "common.schema.json#/$defs/SemVer"
+    },
+    "thresholds": {
+      "description": "Score <= auto_approve_max -> T1; <= conditional_max -> T2; higher -> T3.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["auto_approve_max", "conditional_max"],
+      "properties": {
+        "auto_approve_max": { "$ref": "common.schema.json#/$defs/RiskPoints" },
+        "conditional_max": { "$ref": "common.schema.json#/$defs/RiskPoints" }
+      }
+    },
+    "signal_weights": {
+      "type": "object",
+      "propertyNames": { "$ref": "common.schema.json#/$defs/Code" },
+      "additionalProperties": { "$ref": "common.schema.json#/$defs/RiskPoints" }
+    },
+    "force_review_signals": {
+      "description": "Signals that force at least T3 regardless of score.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "common.schema.json#/$defs/Code" }
+    },
+    "industry_low_confidence_below": {
+      "description": "Industry classification confidence below this raises industry_low_confidence (escalation only).",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "sanctions": {
+      "description": "Decline protocol thresholds on the vendor match score (ADR-0001 D6). Score >= auto_decline_min_score AND a secondary attribute match -> legal_prohibition decline. review_min_score <= score < auto_decline_min_score (or a strong score without a secondary match) -> potential match, T3.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["review_min_score", "auto_decline_min_score", "require_secondary_attribute_match"],
+      "properties": {
+        "review_min_score": { "type": "number", "minimum": 0, "maximum": 1 },
+        "auto_decline_min_score": { "type": "number", "minimum": 0, "maximum": 1 },
+        "require_secondary_attribute_match": {
+          "description": "Must stay true: an automated decline needs a DOB/country (person) or jurisdiction/registration (entity) match.",
+          "const": true
+        }
+      }
+    },
+    "tier2_conditions": {
+      "type": "array",
+      "items": { "$ref": "common.schema.json#/$defs/Condition" }
+    },
+    "post_review_conditions": {
+      "description": "Conditions applied when an analyst approves after review (M2).",
+      "type": "array",
+      "items": { "$ref": "common.schema.json#/$defs/Condition" }
+    },
+    "review_sla_hours": { "type": "integer", "minimum": 1, "maximum": 720 },
+    "appeal_sla_business_days": { "type": "integer", "minimum": 1, "maximum": 60, "default": 5 },
+    "decision_templates": {
+      "description": "The only source of merchant-facing decision copy (FR-1.7). Text may reference only the declared variables, as {name}.",
+      "type": "object",
+      "propertyNames": { "$ref": "common.schema.json#/$defs/TemplateId" },
+      "additionalProperties": { "$ref": "#/$defs/DecisionTemplate" }
+    },
+    "simulation": {
+      "description": "Synthetic assumptions for the policy-studio simulator. Not used in production decisions.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "activation_rate": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "T1_AUTO_APPROVE": { "type": "number", "minimum": 0, "maximum": 1 },
+            "T2_CONDITIONAL": { "type": "number", "minimum": 0, "maximum": 1 },
+            "T3_REVIEW": { "type": "number", "minimum": 0, "maximum": 1 },
+            "DECLINE": { "type": "number", "minimum": 0, "maximum": 1 }
+          }
+        },
+        "avg_loss_per_bad_actor_approved_minor": { "type": "integer", "minimum": 0 },
+        "loss_currency": { "$ref": "common.schema.json#/$defs/CurrencyCode" },
+        "analyst_reviews_per_day": { "type": "integer", "minimum": 1 },
+        "window_days": { "type": "integer", "minimum": 1, "maximum": 365 }
+      }
+    }
+  },
+  "$defs": {
+    "DecisionTemplate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["outcome", "text"],
+      "properties": {
+        "outcome": {
+          "type": "string",
+          "enum": ["approved", "approved_with_conditions", "in_review", "declined", "waitlisted", "condition"]
+        },
+        "text": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "variables": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "monthly_limit",
+              "currency",
+              "review_sla_hours",
+              "appeal_sla_business_days",
+              "reserve_percent",
+              "reserve_days",
+              "payout_hold_business_days",
+              "country_name"
+            ]
+          }
+        }
+      }
+    },
+    "RequiredTemplates": {
+      "$comment": "Documentation for the validator CLI: template ids every baseline must define.",
+      "type": "string",
+      "enum": [
+        "decision.t1_approved",
+        "decision.t2_conditional",
+        "decision.t3_review",
+        "decision.declined_legal",
+        "case.waitlisted"
+      ]
+    }
+  }
+}

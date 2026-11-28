@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://onboardkit.example/schemas/events/case.live.v1.schema.json",
+  "title": "com.onboardkit.case.live.v1",
+  "description": "The merchant went live after a verified first payment. Records time to first transaction (TTFT).",
+  "allOf": [{ "$ref": "cloudevent-envelope.schema.json" }],
+  "properties": {
+    "type": { "const": "com.onboardkit.case.live.v1" },
+    "source": { "const": "/onboardkit/worker" },
+    "dataschema": { "const": "https://onboardkit.example/schemas/events/case.live.v1.schema.json#/$defs/data" },
+    "data": { "$ref": "#/$defs/data" }
+  },
+  "$defs": {
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["case_id", "tier", "ttft_seconds", "live_at"],
+      "properties": {
+        "case_id": { "$ref": "common.schema.json#/$defs/CaseId" },
+        "tier": { "type": "string", "enum": ["T1_AUTO_APPROVE", "T2_CONDITIONAL"] },
+        "ttft_seconds": {
+          "description": "Case creation to verified first payment, in seconds.",
+          "type": "number",
+          "minimum": 0
+        },
+        "live_at": { "$ref": "common.schema.json#/$defs/Timestamp" }
+      }
+    }
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://onboardkit.example/schemas/events/payment.completed.v1.schema.json",
+  "title": "com.onboardkit.payment.completed.v1",
+  "description": "A signature-verified payment webhook confirmed the test order. Payer details from the vendor payload are never included.",
+  "allOf": [{ "$ref": "cloudevent-envelope.schema.json" }],
+  "properties": {
+    "type": { "const": "com.onboardkit.payment.completed.v1" },
+    "source": { "const": "/onboardkit/worker" },
+    "dataschema": { "const": "https://onboardkit.example/schemas/events/payment.completed.v1.schema.json#/$defs/data" },
+    "data": { "$ref": "#/$defs/data" }
+  },
+  "$defs": {
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["case_id", "provider", "order_id", "amount", "sandbox"],
+      "properties": {
+        "case_id": { "$ref": "common.schema.json#/$defs/CaseId" },
+        "provider": { "type": "string", "enum": ["paypal", "mock"] },
+        "order_id": {
+          "description": "Vendor order reference (opaque, not personal data).",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "amount": { "$ref": "common.schema.json#/$defs/Money" },
+        "sandbox": { "type": "boolean" }
+      }
+    }
+  }
+}

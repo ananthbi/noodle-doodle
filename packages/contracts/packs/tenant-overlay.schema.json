@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://onboardkit.example/schemas/packs/tenant-overlay.schema.json",
+  "title": "Tenant overlay",
+  "description": "tenants/<tenant_id>/overlay.yaml: a tenant's changes on top of the platform baseline (ADR-0002, ADR-0016). A new tenant starts with empty overrides. Overlays may tighten freely; any loosening past the platform guardrails (e.g. raising auto_approve_max, un-restricting an industry, removing a base check) is rejected by apply_overlay()/CI unless platform_approved is true, in which case `approval` must identify the platform approver (approver != author).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "tenant_id", "platform_approved", "overrides"],
+  "properties": {
+    "schema_version": { "$ref": "common.schema.json#/$defs/SchemaVersion" },
+    "tenant_id": { "$ref": "common.schema.json#/$defs/TenantId" },
+    "platform_approved": {
+      "description": "Platform-approval marker allowing guardrail loosening. Default false.",
+      "type": "boolean",
+      "default": false
+    },
+    "approval": { "$ref": "#/$defs/Approval" },
+    "overrides": { "$ref": "overlay-patch.schema.json#/$defs/Overrides" }
+  },
+  "if": {
+    "properties": { "platform_approved": { "const": true } },
+    "required": ["platform_approved"]
+  },
+  "then": { "required": ["approval"] },
+  "$defs": {
+    "Approval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["approved_by", "approved_at", "reference"],
+      "properties": {
+        "approved_by": {
+          "description": "IdP subject id of the platform approver (pseudonymous; never an email address).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "approved_at": { "type": "string", "format": "date-time" },
+        "reference": {
+          "description": "Link to the approving bot PR or review record.",
+          "type": "string",
+          "format": "uri",
+          "maxLength": 500
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://onboardkit.example/schemas/packs/industry.schema.json",
+  "title": "Industry pack",
+  "description": "One industry vertical. `_unknown` is the mandatory fallback. `prohibited: true` auto-declines only when the industry is merchant-confirmed; otherwise T3 (ADR-0001). `requires_review: true` forces at least T3.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "id", "name", "mcc", "keywords", "base_risk"],
+  "properties": {
+    "schema_version": { "$ref": "common.schema.json#/$defs/SchemaVersion" },
+    "id": { "$ref": "common.schema.json#/$defs/PackId" },
+    "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+    "mcc": {
+      "description": "ISO 18245 merchant category codes.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[0-9]{4}$" }
+    },
+    "keywords": { "$ref": "common.schema.json#/$defs/KeywordList" },
+    "base_risk": { "$ref": "common.schema.json#/$defs/RiskPoints" },
+    "prohibited": { "type": "boolean", "default": false },
+    "requires_review": { "type": "boolean", "default": false },
+    "extra_checks": { "$ref": "common.schema.json#/$defs/CheckList" },
+    "integration_preferences": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "common.schema.json#/$defs/IntegrationId" }
+    }
+  }
+}

@@ -3,4 +3,47 @@ __pycache__/
 *.pyc
 *.db
 .env
+.env.*
+!.env.example
 .DS_Store
+
+# Python tooling
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+coverage/
+dist/
+build/
+*.egg-info/
+
+# Node / web
+node_modules/
+.next/
+out/
+.turbo/
+*.tsbuildinfo
+.pnpm-store/
+
+# Playwright / test reports
+playwright-report/
+test-results/
+blob-report/
+playwright/.cache/
+
+# Load test output
+tests/load/results/
+
+# CI / Makefile outputs (Platform)
+sbom/
+reports/
+pip-licenses.json
+pnpm-licenses.json
+requirements-audit.txt
+
+# Schemathesis run cache (tests/contract)
+.schemathesis/
