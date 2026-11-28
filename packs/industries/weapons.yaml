@@ -1,0 +1,10 @@
+# Ported from reference-prototype/packs/industries/weapons.yaml (adds schema_version).
+schema_version: 1
+id: weapons
+name: Weapons and ammunition
+mcc: ['5941']
+keywords: [firearms, ammunition, ammo, guns, rifles]
+base_risk: 90
+prohibited: true
+extra_checks: []
+integration_preferences: []

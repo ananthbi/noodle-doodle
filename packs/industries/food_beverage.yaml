@@ -1,0 +1,9 @@
+# Ported from reference-prototype/packs/industries/food_beverage.yaml (adds schema_version).
+schema_version: 1
+id: food_beverage
+name: Food and beverage
+mcc: ['5812', '5814']
+keywords: [tacos, food truck, bakery, cafe, coffee, restaurant, catering, cupcakes, bbq, pizza, juice, meals]
+base_risk: 10
+extra_checks: []
+integration_preferences: [in_person_qr, payment_link]

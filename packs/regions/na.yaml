@@ -1,0 +1,51 @@
+# North America: the only launch region (ADR-0002, D5/D7). One region, a per-country block for values that
+# can't be shared (Q6). Countries not listed here are unsupported (waitlist).
+# US ported from reference-prototype/packs/regions/us.yaml; CA from reference-prototype/proposals/add_canada.yaml.
+# Limits are integer minor units (cents) before the segment multiplier.
+schema_version: 1
+id: na
+name: North America
+risk: 0
+base_checks: [identity, sanctions, web_presence]
+segment_checks:
+  sole_prop: [tax_id]
+  smb: [business_registration, tax_id, beneficial_owners]
+  enterprise: [business_registration, tax_id, beneficial_owners, financial_statements]
+prohibited_industries: [weapons]
+restricted_industries: []
+countries:
+  US:
+    name: United States
+    currency: USD
+    risk: 0
+    keywords: [usa, united states, america, texas, austin, chicago, illinois, new york, california, seattle, denver, miami, atlanta, boston]
+    limits_minor:
+      tier1_monthly: 500000 # USD 5,000.00
+      tier2_monthly: 250000 # USD 2,500.00
+    documents:
+      identity: Government-issued photo ID
+      tax_id: SSN or EIN
+      business_registration: Secretary of State filing
+      beneficial_owners: Owners with 25%+ (FinCEN CDD rule)
+      financial_statements: Last 12 months of financial statements
+    kyb_provider: middesk
+  CA:
+    name: Canada
+    currency: CAD
+    risk: 2
+    keywords: [canada, toronto, vancouver, montreal, ontario, quebec, calgary]
+    limits_minor:
+      tier1_monthly: 200000 # CAD 2,000.00
+      tier2_monthly: 100000 # CAD 1,000.00
+    documents:
+      identity: Passport or provincial photo ID
+      tax_id: Social Insurance Number (SIN) or Business Number (BN)
+      business_registration: Provincial or federal registration
+      business_number: CRA Business Number (BN)
+      beneficial_owners: Individuals with significant control
+      financial_statements: Latest annual financial statements
+    kyb_provider: persona
+    segment_checks:
+      smb: [business_number]
+      enterprise: [business_number]
+    restricted_industries: [cbd_nutraceutical]

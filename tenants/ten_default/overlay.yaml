@@ -1,0 +1,6 @@
+# Default tenant (seeded by migration). A new tenant starts from the platform baseline with an empty overlay
+# (ADR-0002, ADR-0016). Overlays may tighten freely; loosening needs platform_approved: true + approval.
+schema_version: 1
+tenant_id: ten_default
+platform_approved: false
+overrides: {}

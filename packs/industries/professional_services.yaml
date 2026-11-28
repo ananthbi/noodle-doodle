@@ -1,0 +1,10 @@
+# Ported from reference-prototype/packs/industries/professional_services.yaml (adds schema_version).
+schema_version: 1
+id: professional_services
+name: Professional services
+mcc: ['8999', '7392']
+keywords: [consulting, consultant, bookkeeping, accounting, design studio, agency, coaching, clients, legal, photography,
+  tutoring, retainer]
+base_risk: 8
+extra_checks: []
+integration_preferences: [invoicing, payment_link]

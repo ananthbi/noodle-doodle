@@ -1,0 +1,13 @@
+# Studio demo proposal: raise the auto-approve threshold from 30 to 40. Expect more instant activations, a
+# smaller review queue and higher expected losses. Loosens a guardrail (threshold_raised), so it needs platform
+# approval through the bot-PR flow. Ported from reference-prototype/proposals/loosen_auto_approve.yaml.
+schema_version: 1
+id: loosen_auto_approve
+title: Raise auto-approve threshold to 40
+author: staff:growth-pm-demo
+target:
+  scope: platform
+changes:
+  policy:
+    thresholds:
+      auto_approve_max: 40

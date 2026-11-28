@@ -1,0 +1,75 @@
+# Studio demo proposal: launch the European Union. Simulation only (ADR-0002 layer 3); not in the launch
+# bundle. Ported from reference-prototype/packs/regions/eu.yaml (the prototype's single EU block is split into
+# per-country blocks). Limits in euro cents before the segment multiplier.
+schema_version: 1
+id: launch_eu
+title: Launch the European Union (studio demo)
+description: Adds an eu region with DE, FR, ES, IT, NL and IE country blocks. Expect guardrail flags (region_added).
+author: staff:risk-pm-demo
+target:
+  scope: platform
+new_packs:
+  regions:
+    eu:
+      schema_version: 1
+      id: eu
+      name: European Union
+      risk: 2
+      base_checks: [identity, sanctions, web_presence]
+      segment_checks:
+        sole_prop: [tax_id]
+        smb: [business_registration, vat_number, beneficial_owners]
+        enterprise: [business_registration, vat_number, beneficial_owners, financial_statements]
+      prohibited_industries: [weapons]
+      restricted_industries: [cbd_nutraceutical]
+      countries:
+        DE:
+          name: Germany
+          currency: EUR
+          keywords: [germany, berlin, munich, gmbh]
+          limits_minor: &eu_limits
+            tier1_monthly: 450000
+            tier2_monthly: 220000
+          documents: &eu_documents
+            identity: National ID card or passport
+            tax_id: National tax identification number
+            business_registration: Commercial register extract
+            vat_number: EU VAT number (validated against VIES)
+            beneficial_owners: UBO register extract (AMLD)
+            financial_statements: Latest annual accounts
+          kyb_provider: persona
+        FR:
+          name: France
+          currency: EUR
+          keywords: [france, paris]
+          limits_minor: *eu_limits
+          documents: *eu_documents
+          kyb_provider: persona
+        ES:
+          name: Spain
+          currency: EUR
+          keywords: [spain, madrid]
+          limits_minor: *eu_limits
+          documents: *eu_documents
+          kyb_provider: persona
+        IT:
+          name: Italy
+          currency: EUR
+          keywords: [italy, milan]
+          limits_minor: *eu_limits
+          documents: *eu_documents
+          kyb_provider: persona
+        NL:
+          name: Netherlands
+          currency: EUR
+          keywords: [netherlands, amsterdam]
+          limits_minor: *eu_limits
+          documents: *eu_documents
+          kyb_provider: persona
+        IE:
+          name: Ireland
+          currency: EUR
+          keywords: [ireland, dublin]
+          limits_minor: *eu_limits
+          documents: *eu_documents
+          kyb_provider: persona

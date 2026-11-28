@@ -1,0 +1,9 @@
+# Ported from reference-prototype/packs/industries/saas_software.yaml (adds schema_version).
+schema_version: 1
+id: saas_software
+name: SaaS and software
+mcc: ['5734', '7372']
+keywords: [saas, software, subscription, api, developers, platform, app, invoicing api, b2b software, cloud]
+base_risk: 12
+extra_checks: []
+integration_preferences: [server_api, hosted_checkout]

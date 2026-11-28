@@ -1,0 +1,7 @@
+# Ported from reference-prototype/packs/segments/enterprise.yaml (adds schema_version).
+schema_version: 1
+id: enterprise
+name: Enterprise
+risk: 0
+keywords: [enterprise, publicly traded, global brand, 500 employees, 1000 employees, fortune 500, multinational]
+limit_multiplier: 20.0

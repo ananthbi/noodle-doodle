@@ -1,0 +1,100 @@
+# Global policy: platform baseline shared by every region and industry (ADR-0001, ADR-0002).
+# Ported from reference-prototype/packs/policy.yaml. Validated against
+# packages/contracts/packs/policy.schema.json by `python -m onboardkit_policy validate`.
+schema_version: 1
+version: "1.0.0"
+
+thresholds:
+  auto_approve_max: 30 # risk score <= 30 -> T1_AUTO_APPROVE
+  conditional_max: 55 # risk score <= 55 -> T2_CONDITIONAL; higher -> T3_REVIEW
+
+# Weights live here, never on the signal: a producer (including the LLM) cannot choose its own weight.
+# Signal codes not listed here fail closed to T3.
+signal_weights:
+  no_web_presence: 15
+  industry_low_confidence: 15
+  high_volume_new_merchant: 15
+  kyb_name_mismatch: 30
+  prompt_injection_suspected: 100
+
+# Signals that force T3 regardless of score.
+force_review_signals:
+  - prompt_injection_suspected
+  - kyb_name_mismatch
+
+# Industry classification confidence below this raises industry_low_confidence (escalation only) and
+# blocks an automated prohibited-industry decline (T3 instead).
+industry_low_confidence_below: 0.6
+
+# PLACEHOLDER values: ADR-0001 question 2 leaves the defaults to vendor setup (ADR-0008, OpenSanctions
+# scoring guidance). Revisit before any sandbox or production use.
+sanctions:
+  review_min_score: 0.7
+  auto_decline_min_score: 0.95
+  require_secondary_attribute_match: true
+
+tier2_conditions:
+  - code: rolling_reserve
+    template_id: condition.rolling_reserve
+    reserve_percent: 10
+    reserve_days: 90
+  - code: payout_hold
+    template_id: condition.payout_hold
+    payout_hold_business_days: 3
+
+# Applied when an analyst approves after review (M2).
+post_review_conditions:
+  - code: approved_after_review
+    template_id: condition.approved_after_review
+  - code: rolling_reserve
+    template_id: condition.rolling_reserve
+    reserve_percent: 10
+    reserve_days: 90
+
+review_sla_hours: 24
+appeal_sla_business_days: 5
+
+# The only source of merchant-facing decision copy (FR-1.7).
+decision_templates:
+  decision.t1_approved:
+    outcome: approved
+    text: "You're approved and ready to take payments. You can accept up to {monthly_limit} {currency} a month to start, and that limit grows as you trade."
+    variables: [monthly_limit, currency]
+  decision.t2_conditional:
+    outcome: approved_with_conditions
+    text: "You're approved to take payments, with a few starting conditions. You can accept up to {monthly_limit} {currency} a month to start."
+    variables: [monthly_limit, currency]
+  decision.t3_review:
+    outcome: in_review
+    text: "Thanks, we have everything we need for now. A member of our team will review your application, usually within {review_sla_hours} hours, and we'll let you know as soon as it's done."
+    variables: [review_sla_hours]
+  decision.declined_legal:
+    outcome: declined
+    text: "We're not able to open an account for this business because of a legal requirement. A person will review this automatically and contact you within {appeal_sla_business_days} business days. You can also reply with any details you think we've missed."
+    variables: [appeal_sla_business_days]
+  case.waitlisted:
+    outcome: waitlisted
+    text: "We don't support businesses like yours in your location yet. We've added you to the waitlist and will let you know when we do."
+  condition.rolling_reserve:
+    outcome: condition
+    text: "{reserve_percent}% of each payment is held in a rolling reserve for {reserve_days} days."
+    variables: [reserve_percent, reserve_days]
+  condition.payout_hold:
+    outcome: condition
+    text: "Payouts are released after {payout_hold_business_days} business days."
+    variables: [payout_hold_business_days]
+  condition.approved_after_review:
+    outcome: condition
+    text: "Your account was approved after a manual review."
+
+# Synthetic, illustrative assumptions for the policy-studio simulator. Not used in decisions.
+simulation:
+  activation_rate:
+    T1_AUTO_APPROVE: 0.72
+    T2_CONDITIONAL: 0.58
+    T3_REVIEW: 0.31
+    DECLINE: 0.0
+  avg_loss_per_bad_actor_approved_minor: 320000
+  loss_currency: USD
+  analyst_reviews_per_day: 40
+  window_days: 30

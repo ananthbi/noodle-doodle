@@ -1,0 +1,38 @@
+# Studio demo proposal: launch the United Kingdom. Simulation only (ADR-0002 layer 3); not in the launch
+# bundle. Ported from reference-prototype/packs/regions/uk.yaml. Limits in pence before the segment multiplier.
+schema_version: 1
+id: launch_uk
+title: Launch the United Kingdom (studio demo)
+description: Adds a uk region with a GB country block. Expect guardrail flags (region_added); a platform change.
+author: staff:risk-pm-demo
+target:
+  scope: platform
+new_packs:
+  regions:
+    uk:
+      schema_version: 1
+      id: uk
+      name: United Kingdom
+      risk: 2
+      base_checks: [identity, sanctions, web_presence]
+      segment_checks:
+        sole_prop: [tax_id]
+        smb: [companies_house_number, beneficial_owners]
+        enterprise: [companies_house_number, beneficial_owners, financial_statements]
+      prohibited_industries: [weapons]
+      restricted_industries: [cbd_nutraceutical]
+      countries:
+        GB:
+          name: United Kingdom
+          currency: GBP
+          keywords: [uk, united kingdom, england, london, manchester, scotland, edinburgh, ltd]
+          limits_minor:
+            tier1_monthly: 400000
+            tier2_monthly: 200000
+          documents:
+            identity: Passport or UK driving licence
+            tax_id: UTR (Unique Taxpayer Reference)
+            companies_house_number: Companies House registration number
+            beneficial_owners: PSC register (people with significant control)
+            financial_statements: Latest filed accounts
+          kyb_provider: persona
