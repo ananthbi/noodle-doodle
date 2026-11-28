@@ -141,6 +141,9 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    for table in ("reveal_audit_heads", "reveal_audit", "secrets", "subject_keys", "tenant_keys"):
-        op.execute(f"DROP TABLE IF EXISTS {table} CASCADE")
+    op.execute("DROP TABLE IF EXISTS reveal_audit_heads CASCADE")
+    op.execute("DROP TABLE IF EXISTS reveal_audit CASCADE")
+    op.execute("DROP TABLE IF EXISTS secrets CASCADE")
+    op.execute("DROP TABLE IF EXISTS subject_keys CASCADE")
+    op.execute("DROP TABLE IF EXISTS tenant_keys CASCADE")
     op.execute("DROP FUNCTION IF EXISTS vault_forbid_mutation()")

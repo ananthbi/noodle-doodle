@@ -98,7 +98,7 @@ _PATTERNS: tuple[tuple[str, str], ...] = (
 _COMPILED: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
     (pid, re.compile(rx, re.IGNORECASE | re.DOTALL)) for pid, rx in _PATTERNS
 )
-_ZERO_WIDTH = re.compile("[​-‏‪-‮⁠-⁤﻿­]")
+_ZERO_WIDTH = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff\u00ad]")
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _SPACES = re.compile(r"\s+")
 
