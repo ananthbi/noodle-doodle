@@ -41,6 +41,10 @@ x-core-env: &core-env
   PACKS_DIR: /app/packs
   TENANTS_DIR: /app/tenants
   WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
+  # Abuse limits (per principal; anonymous session creation per client address). The CI e2e job
+  # raises them: k6 and Schemathesis drive every request from one runner address and token.
+  RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-600}
+  SESSION_CREATE_PER_MINUTE: ${SESSION_CREATE_PER_MINUTE:-10}
   OTEL_EXPORTER_OTLP_ENDPOINT: *otel-endpoint
 
 services:
