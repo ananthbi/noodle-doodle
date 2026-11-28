@@ -60,7 +60,19 @@ jobs:
           scanners: vuln
           severity: HIGH,CRITICAL
           ignore-unfixed: true
+          format: json
+          output: trivy-image.json
           exit-code: "1"
+
+      # Job logs need a sign-in, but annotations are public: surface findings where they are visible.
+      - name: Report Trivy findings as an annotation
+        if: always()
+        run: |
+          [ -s trivy-image.json ] || exit 0
+          body=$(jq -r '[.Results[]? | .Target as $t | .Vulnerabilities[]?
+            | "\(.Severity) \(.PkgName) \(.InstalledVersion) -> \(.FixedVersion) \(.VulnerabilityID) [\($t)]"]
+            | unique | .[:60] | join("%0A")' trivy-image.json)
+          if [ -n "$body" ]; then echo "::error title=Trivy image findings::${body}"; fi
 
   publish:
     name: publish ${{ matrix.name }}
@@ -156,4 +168,16 @@ jobs:
           scanners: vuln
           severity: HIGH,CRITICAL
           ignore-unfixed: true
+          format: json
+          output: trivy-image.json
           exit-code: "1"
+
+      # Job logs need a sign-in, but annotations are public: surface findings where they are visible.
+      - name: Report Trivy findings as an annotation
+        if: always()
+        run: |
+          [ -s trivy-image.json ] || exit 0
+          body=$(jq -r '[.Results[]? | .Target as $t | .Vulnerabilities[]?
+            | "\(.Severity) \(.PkgName) \(.InstalledVersion) -> \(.FixedVersion) \(.VulnerabilityID) [\($t)]"]
+            | unique | .[:60] | join("%0A")' trivy-image.json)
+          if [ -n "$body" ]; then echo "::error title=Trivy image findings::${body}"; fi
