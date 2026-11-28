@@ -233,6 +233,27 @@ jobs:
           GITLEAKS_ENABLE_COMMENTS: "false"
           # Only needed if the repo moves to an organization account.
           GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
+      # On push the action scans only the pushed commit range. This step scans the FULL history on every
+      # run (seconds at this size) and reports each finding as a public annotation with the secret redacted
+      # (job logs and the SARIF artifact need a sign-in).
+      - name: gitleaks full-history scan (redacted annotations)
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/gl" && chmod 777 "$RUNNER_TEMP/gl"
+          set +e
+          docker run --rm \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*' \
+            -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/gl:/out" \
+            ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            git /repo --config /repo/.gitleaks.toml --redact --no-banner \
+            --report-format json --report-path /out/report.json
+          rc=$?
+          set -e
+          if [ -s "$RUNNER_TEMP/gl/report.json" ]; then
+            jq -r '.[] | "::error file=\(.File),line=\(.StartLine),title=gitleaks \(.RuleID)::commit \(.Commit[0:7]) \(.File):\(.StartLine) rule=\(.RuleID) entropy=\(.Entropy) match=\(.Match)"' \
+              "$RUNNER_TEMP/gl/report.json" | head -50
+          fi
+          exit $rc
 
   osv-scanner:
     name: SCA (OSV-Scanner)
