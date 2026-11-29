@@ -43,6 +43,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: OS patch date (busts the cached apt-get upgrade layer daily)
+        id: patchdate
+        run: echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
       - name: Build (load locally, not pushed)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -52,6 +55,7 @@ jobs:
           load: true
           tags: onboardkit-${{ matrix.name }}:ci
           cache-from: type=gha,scope=${{ matrix.name }}
+          build-args: OS_PATCH_DATE=${{ steps.patchdate.outputs.day }}
       - name: Trivy image scan
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -120,6 +124,9 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: OS patch date (busts the cached apt-get upgrade layer daily)
+        id: patchdate
+        run: echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
       - name: Build and push
         id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -132,6 +139,7 @@ jobs:
           provenance: mode=max
           sbom: true
           cache-from: type=gha,scope=${{ matrix.name }}
+          build-args: OS_PATCH_DATE=${{ steps.patchdate.outputs.day }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
 
       - name: SBOM (Syft, CycloneDX)

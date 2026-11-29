@@ -42,6 +42,8 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # ---------------------------------------------------------------- runtime
 FROM python:3.12-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b AS runtime
 # Pick up Debian security fixes newer than the pinned base digest (Trivy gate: fixed HIGH/CRITICAL).
+# Changes daily (images.yml), so the build cache never keeps an OS-package layer older than a day.
+ARG OS_PATCH_DATE=unset
 RUN apt-get update \
  && apt-get upgrade -y --no-install-recommends \
  && rm -rf /var/lib/apt/lists/*

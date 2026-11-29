@@ -39,6 +39,8 @@ RUN pnpm build && mkdir -p public
 FROM node:24-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS runtime
 # Debian security fixes newer than the pinned digest, and drop the bundled npm/npx/corepack:
 # the runtime only runs `node server.js`, and npm's vendored deps (undici, brace-expansion) fail the Trivy gate.
+# Changes daily (images.yml), so the build cache never keeps an OS-package layer older than a day.
+ARG OS_PATCH_DATE=unset
 RUN apt-get update \
  && apt-get upgrade -y --no-install-recommends \
  && rm -rf /var/lib/apt/lists/* \
