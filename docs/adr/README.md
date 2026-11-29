@@ -6,9 +6,9 @@ recommendation, impact of alternatives, cost) → Balaji accepts, amends or reje
 
 | # | Title | Status | Review batch |
 |---|---|---|---|
-| 0001 | Trust model: the model proposes, the policy decides | Accepted (M0–M1) | 1 |
-| 0002 | Policy packs as composable, versioned configuration | Accepted (M0–M1) | 1 |
-| 0003 | Service topology: modular core + isolated vault, worker and fetcher | Accepted (M0–M1) | 1 |
+| 0001 | Trust model: the model proposes, the policy decides | Accepted (M0–M2) | 1 |
+| 0002 | Policy packs as composable, versioned configuration | Accepted (M0–M2) | 1 |
+| 0003 | Service topology: modular core + isolated vault, worker and fetcher | Accepted (M0–M2) | 1 |
 | 0004 | Languages and frameworks | Accepted (M0–M1) | 2 |
 | 0005 | Durable workflow engine (⚠ now DBOS; was Temporal) | Accepted (M0–M1) | 2 |
 | 0006 | Data stores and PII vault | Accepted (M0–M1) | 2 |
@@ -31,3 +31,7 @@ changed (⚠), and each ADR has a change log explaining why.
 architecture) and 0015 (LLM safety/evals) stay Proposed. Their M4/M2 features must not be built until they're
 reviewed. M1 uses only the baseline controls in the engineering standards (no PII in logs or LLM calls, vault
 tokenization).
+
+**2026-11-29:** Balaji extended 0001–0003 to M2 (with the corroboration rule and per-caller vault keys in their
+change logs). M2 also needs 0015 (evals and red-teaming) reviewed, and the other M0–M1 ADRs extended, before M2
+features are built.

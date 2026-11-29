@@ -23,6 +23,9 @@ All prices and timings below are **estimates to verify at setup** and to validat
 | D6 | Auto-decline protocol accepted: only a **strong** sanctions match (above a pack-configured threshold) or a **prohibited industry** (merchant-confirmed) auto-declines, and both get a human-reviewed appeal. A potential match blocks activation and goes to T3 | ADR-0001 |
 | D7 | **Launch regions: US and Canada only** | PRD §6/§7/§14, ADR-0002, 0014 |
 | D8 | Synthetic data and vendor test identities only. All non-blocking defaults in §5 accepted | This file |
+| D9 | **Order of work: M2 risk journeys first, then a hosted Fly sandbox** (2026-11-29) | ADR-0007, docs/plan/sandbox-deploy-checklist.md |
+| D10 | ADRs 0001–0003 extended to M2 unchanged except: corroboration for AI-classified industries near a restricted one (`food_beverage` today), and one vault key per caller (2026-11-29) | ADR-0001, 0002, 0003; threat model T-L3, T-V1 |
+| D11 | Threat-model Q2 (per-caller vault keys) and Q5 (webhook rate limit, 120/min per IP): yes, built 2026-11-29 | docs/security/threat-model.md |
 
 ---
 

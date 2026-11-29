@@ -1,6 +1,6 @@
 # ADR-0001: Trust model: the model proposes, the policy decides
 
-- **Status:** Accepted (scope: M0–M1) · **Date decided:** 2026-11-26 · **Date proposed:** 2026-11-26 · **Revised:** 2026-11-26 (gap fill, see change log)
+- **Status:** Accepted (scope: M0–M2) · **Date decided:** 2026-11-26 (M0–M1), 2026-11-29 (M2) · **Date proposed:** 2026-11-26 · **Revised:** 2026-11-26 (gap fill, see change log)
 - **Deciders:** Balaji (product owner); Claude Code (author)
 - **Related:** PRD §5.3, §5.4, §9; FR-1.2, FR-1.3, FR-1.7, FR-3.2, FR-3.3, FR-3.5, FR-4.2; ADR-0002, ADR-0015; decision D6
 
@@ -77,6 +77,14 @@ Analyst-vs-suggestion agreement is logged (FR-4.4) to watch for automation bias.
 - 2026-11-26: Gap fill, recommendation unchanged. Defined the decline protocol (D6), the "merchant-confirmed or
   verified" rule for facts, failed non-legal checks → T3, the copilot guardrail, the queue-flooding abuse case,
   pinned-version replay, and added Canadian/Quebec regulation to the context.
+- 2026-11-29: Extended to M2 by Balaji. Added the **corroboration rule** (threat model T-L3, decision Q1): an
+  industry the AI classified and the merchant confirmed unedited, listed in the pack's
+  `policy.corroboration_required_industries` (today `food_beverage`, the nearest neighbour of restricted
+  `cbd_nutraceutical`), goes to T3 with `industry_uncorroborated` unless the merchant chose it themselves
+  (`industry_confidence` 1.0; model output is capped at 0.99). It applies to T1 and T2 so most-restrictive-wins holds.
+  Removing an industry from the list is a loosening that needs platform approval. A website category-match signal
+  is a planned second form of corroboration.
 
 ## Decision (filled on acceptance)
 Accepted for milestones M0–M1 by Balaji on 2026-11-26, with the recommendation and revisions above, including the defaults in docs/plan/questions.md. Edits Balaji has mentioned but not yet sent may revise this through a superseding ADR.
+Accepted for M2 by Balaji on 2026-11-29, unchanged except the corroboration rule in the change log.

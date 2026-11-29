@@ -1,6 +1,6 @@
 # ADR-0003: Service topology: modular core + isolated vault, worker and fetcher
 
-- **Status:** Accepted (scope: M0–M1) · **Date decided:** 2026-11-26 · **Date proposed:** 2026-11-26 · **Revised:** 2026-11-26 (gap fill + one addition, see change log)
+- **Status:** Accepted (scope: M0–M2) · **Date decided:** 2026-11-26 (M0–M1), 2026-11-29 (M2) · **Date proposed:** 2026-11-26 · **Revised:** 2026-11-26 (gap fill + one addition, see change log)
 - **Deciders:** Balaji (product owner); Claude Code (author)
 - **Related:** PRD §8, §5.10; FR-1.2, FR-1.5, FR-2.3; standards §3 (A01), §5–7; ADR-0006, ADR-0007, ADR-0011,
   ADR-0016; decisions D1, D3
@@ -81,6 +81,12 @@ response reference. ID documents and SSN/SIN go straight to vendor-hosted flows 
   no home, and putting it in `worker` would expose credentials to an SSRF path. Also added the vault
   detokenize-and-forward proxy, the module and DB ownership rules, simulations as worker jobs, explicit extraction
   criteria, the tenant admin portal and `tenancy` module (D3), and the $20 cost impact with the mTLS deviation (D1).
+- 2026-11-29: Extended to M2 by Balaji. Five deployables and the documented mTLS deviation confirmed (questions 1
+  and 2). Service-to-vault tokens now use **one key per caller** (`VAULT_API_SECRET`, `VAULT_WORKER_SECRET`): the
+  vault identifies the caller by the key that verified the token, so neither `api` nor `worker` can impersonate the
+  other (threat model T-V1). Each service also builds only the vendor clients it uses, so it holds only those vendor
+  keys. App-level mTLS at the vault boundary remains planned.
 
 ## Decision (filled on acceptance)
 Accepted for milestones M0–M1 by Balaji on 2026-11-26, with the recommendation and revisions above, including the defaults in docs/plan/questions.md. Edits Balaji has mentioned but not yet sent may revise this through a superseding ADR.
+Accepted for M2 by Balaji on 2026-11-29, with the per-caller vault keys in the change log.

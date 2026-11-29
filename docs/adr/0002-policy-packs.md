@@ -1,6 +1,6 @@
 # ADR-0002: Policy packs as composable, versioned configuration
 
-- **Status:** Accepted (scope: M0–M1) · **Date decided:** 2026-11-26 · **Date proposed:** 2026-11-26 · **Revised:** 2026-11-26 (gap fill, see change log)
+- **Status:** Accepted (scope: M0–M2) · **Date decided:** 2026-11-26 (M0–M1), 2026-11-29 (M2) · **Date proposed:** 2026-11-26 · **Revised:** 2026-11-26 (gap fill, see change log)
 - **Deciders:** Balaji (product owner); Claude Code (author)
 - **Related:** PRD §5.3, §5.7, §5.10; FR-3.1–3.5, FR-7.x, FR-10.2–10.3; reference-prototype/packs; ADR-0001,
   ADR-0013, ADR-0016; decisions D3, D4, D5, D7
@@ -94,6 +94,10 @@ prototype hard-codes them.
 - 2026-11-26: Gap fill, recommendation unchanged. Added the tenant layering and guardrails (D3), Git source of truth
   with the bot-PR flow (D4), the `na` region with a per-country block (D5/D7), most-restrictive precedence, explicit
   list operators, per-case bundle pinning and percentage rollout, typed rule kinds, minor units and ISO codes.
+- 2026-11-29: Extended to M2 by Balaji, unchanged. Q3 (tighten freely, loosen with platform approval) and Q6
+  (per-country block inside `na`) confirmed. New pack field `policy.corroboration_required_industries`
+  (ADR-0001 change log) follows the same overlay rules: tenants may add, removal needs platform approval.
 
 ## Decision (filled on acceptance)
 Accepted for milestones M0–M1 by Balaji on 2026-11-26, with the recommendation and revisions above, including the defaults in docs/plan/questions.md. Edits Balaji has mentioned but not yet sent may revise this through a superseding ADR.
+Accepted for M2 by Balaji on 2026-11-29, unchanged.
