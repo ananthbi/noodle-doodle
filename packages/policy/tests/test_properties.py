@@ -297,6 +297,29 @@ FOCUS_CHECKS = [
     "business_number",
 ]
 _pid = st.sampled_from(FOCUS_INDUSTRIES)
+uncorroborated_profiles = st.builds(
+    MerchantProfile,
+    industry_id=st.just("food_beverage"),
+    industry_confidence=st.floats(0, 1, exclude_max=True),
+    segment=st.sampled_from([*Segment, None]),
+    country=st.sampled_from(["US", "CA"]),
+    confirmed=st.booleans(),
+)
+
+
+@SETTINGS
+@given(profile=uncorroborated_profiles, i=any_inputs)
+def test_uncorroborated_near_restricted_industry_never_approves(
+    baseline: Bundle, profile: MerchantProfile, i: Inputs
+) -> None:
+    """T-L3: an AI-proposed (confidence < 1.0) near-restricted industry is never auto-approved."""
+    assert "food_beverage" in baseline.policy.corroboration_required_industries
+    d = outcome(baseline, profile, i)
+    assert isinstance(d, Decision)
+    assert d.tier in (Tier.T3_REVIEW, Tier.DECLINE)
+    assert d.monthly_limit is None
+
+
 _seg = st.sampled_from([s.value for s in Segment])
 _cc = st.sampled_from(["US", "CA"])
 _check = st.sampled_from(FOCUS_CHECKS)
@@ -328,6 +351,7 @@ knobs = st.one_of(
     st.builds(lambda v: _knob(("policy", "thresholds", "conditional_max"), v), _risk),
     st.builds(lambda s, v: _knob(("policy", "signal_weights", s), v), _sig, _risk),
     _list_knob(("policy", "force_review_signals"), _sig),
+    _list_knob(("policy", "corroboration_required_industries"), _pid),
     st.builds(lambda v: _knob(("policy", "industry_low_confidence_below"), v), st.floats(0, 1)),
     st.builds(lambda v: _knob(("policy", "sanctions", "review_min_score"), v), st.floats(0, 0.94)),
     st.builds(

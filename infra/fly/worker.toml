@@ -11,9 +11,9 @@ kill_timeout = "60s" # let in-flight steps checkpoint before shutdown
   # Fail-closed default: deploy.yml overrides with --env ENV=sandbox|prod. Never local/test on Fly (the
   # services also refuse ENV=local|test when FLY_APP_NAME is set).
   ENV = "prod"
-  # Secrets via `fly secrets`: DATABASE_URL, REDIS_URL, VAULT_INTERNAL_SECRET, FETCHER_INTERNAL_SECRET,
-  # ANTHROPIC_API_KEY,
-  # PERSONA_API_KEY, OPENSANCTIONS_API_KEY, PAYPAL_*.
+  # Secrets via `fly secrets`: DATABASE_URL, REDIS_URL, VAULT_WORKER_SECRET, FETCHER_INTERNAL_SECRET,
+  # SESSION_JWT_SECRET, ANTHROPIC_API_KEY, PERSONA_API_KEY, PERSONA_INQUIRY_TEMPLATE_ID, PAYPAL_CLIENT_ID,
+  # PAYPAL_CLIENT_SECRET. Never VAULT_API_SECRET or OPENSANCTIONS_API_KEY (sanctions go via the vault).
   PORT = "8300"
   HOST = "::"
   PACKS_DIR = "/app/packs"

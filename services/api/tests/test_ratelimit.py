@@ -18,7 +18,7 @@ def _on_fly_settings() -> Settings:
     return Settings(
         env="sandbox",
         fly_app_name="onboardkit-sandbox-api",
-        vault_internal_secret="v" * 40,  # type: ignore[arg-type]
+        vault_api_secret="v" * 40,  # type: ignore[arg-type]
         session_jwt_secret="s" * 40,  # type: ignore[arg-type]
     )
 
@@ -115,3 +115,57 @@ async def test_redis_limiter_falls_back_to_local_when_redis_is_down(limit: int) 
     )
     assert (await lim.hit("k")).allowed
     assert not (await lim.hit("k")).allowed
+
+
+JSON = {"Content-Type": "application/json"}
+
+
+class _CountingSource:
+    """Counts verify calls, so the test can show a 429 never reaches vendor verification."""
+
+    ref_providers: tuple[str, ...] = ("paypal",)
+
+    def __init__(self) -> None:
+        self.verifies = 0
+
+    async def verify(self, headers: object, body: bytes) -> bool:
+        self.verifies += 1
+        return False
+
+    def extract(self, body: bytes) -> object:  # pragma: no cover - never reached (unsigned)
+        raise AssertionError
+
+
+async def test_webhooks_have_a_per_address_budget_before_verification() -> None:
+    """T-W4: a flood of forged webhooks from one address is cut off before any verify postback;
+    the 429 carries Retry-After (vendors retry). Other addresses and the API budget are unaffected.
+    """
+    source = _CountingSource()
+    deps = make_test_deps(
+        rate_limiter=InMemoryRateLimiter(limit=1, clock=lambda: 1000.0),
+        webhook_rate_limiter=InMemoryRateLimiter(limit=2, clock=lambda: 1000.0),
+        webhook_sources={"paypal": source},  # type: ignore[dict-item]
+    )
+    app = create_app(deps)
+    flood = httpx.ASGITransport(app=app, client=("198.51.100.40", 1))
+    async with httpx.AsyncClient(transport=flood, base_url="http://api.test") as c:
+        codes = [
+            (await c.post("/v1/webhooks/paypal", content=b"{}", headers=JSON)).status_code
+            for _ in range(3)
+        ]
+        limited = await c.post("/v1/webhooks/paypal", content=b"{}", headers=JSON)
+        # Webhooks do not consume the per-principal API budget (limit 1 above).
+        session = await c.post("/v1/sessions", headers=idem())
+    assert codes == [401, 401, 429]
+    assert limited.status_code == 429
+    assert limited.json()["code"] == "rate_limited"
+    assert int(limited.headers["Retry-After"]) >= 1
+    assert source.verifies == 2
+    assert session.status_code == 201
+    other = httpx.ASGITransport(app=app, client=("198.51.100.41", 1))
+    async with httpx.AsyncClient(transport=other, base_url="http://api.test") as c:
+        assert (await c.post("/v1/webhooks/paypal", content=b"{}", headers=JSON)).status_code == 401
+
+
+def test_webhook_budget_defaults_to_120_per_minute() -> None:
+    assert Settings(env="test").webhook_rate_limit_per_minute == 120

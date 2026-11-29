@@ -517,6 +517,7 @@ def make_test_deps(
     settings: Settings | None = None,
     rate_limiter: RateLimiter | None = None,
     session_rate_limiter: RateLimiter | None = None,
+    webhook_rate_limiter: RateLimiter | None = None,
     webhook_sources: Mapping[str, WebhookSource] | None = None,
     anonymous_tenant: Callable[[Any], str] | None = None,
 ) -> Deps:
@@ -535,5 +536,6 @@ def make_test_deps(
         dev_oidc=dev,
         rate_limiter=rate_limiter or NoopRateLimiter(),
         session_rate_limiter=session_rate_limiter or NoopRateLimiter(),
+        webhook_rate_limiter=webhook_rate_limiter or NoopRateLimiter(),
         anonymous_tenant=anonymous_tenant,
     )

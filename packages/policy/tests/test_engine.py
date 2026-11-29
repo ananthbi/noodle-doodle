@@ -203,3 +203,52 @@ def test_decision_is_order_independent(f: Any, baseline: Bundle) -> None:
     a = decide(baseline, eff, checks, sigs)
     b = decide(baseline, eff, list(reversed(checks)), list(reversed(sigs)))
     assert a == b
+
+
+# ---------------------------------------------------------------- T-L3 corroboration (decision Q1)
+
+
+def test_pack_lists_near_restricted_industries(baseline: Bundle) -> None:
+    listed = baseline.policy.corroboration_required_industries
+    assert listed == ("food_beverage",)
+    # Never the J1 industry, and never one that is already restricted or prohibited.
+    assert "retail_goods" not in listed
+    assert not {"cbd_nutraceutical", "weapons"} & set(listed)
+
+
+@pytest.mark.parametrize("confidence", [0.6, 0.9, 0.99])
+def test_ai_proposed_near_restricted_industry_needs_corroboration(
+    f: Any, baseline: Bundle, confidence: float
+) -> None:
+    """Confirmed unedited (confidence < 1.0): the would-be T1 goes to T3 review."""
+    eff = f.eff(industry_id="food_beverage", industry_confidence=confidence)
+    d = decide(baseline, eff, f.passing(eff), [])
+    assert d.tier is Tier.T3_REVIEW
+    assert "industry_uncorroborated" in d.reason_codes
+    assert "threshold:t1" in d.reason_codes
+    assert d.monthly_limit is None
+
+
+def test_ai_proposed_near_restricted_industry_cannot_reach_t2_either(
+    f: Any, baseline: Bundle
+) -> None:
+    """Most-restrictive-wins keeps the tier monotone: a T2 score is not more permissive than T1."""
+    eff = f.eff(industry_id="food_beverage", industry_confidence=0.9)
+    d = decide(baseline, eff, f.passing(eff), f.signals("no_web_presence"))
+    assert "threshold:t2" in d.reason_codes
+    assert d.tier is Tier.T3_REVIEW
+
+
+def test_merchant_chosen_near_restricted_industry_is_corroborated(f: Any, baseline: Bundle) -> None:
+    eff = f.eff(industry_id="food_beverage", industry_confidence=1.0)
+    d = decide(baseline, eff, f.passing(eff), [])
+    assert d.tier is Tier.T1_AUTO_APPROVE
+    assert "industry_uncorroborated" not in d.reason_codes
+
+
+def test_unlisted_industry_needs_no_corroboration(f: Any, baseline: Bundle) -> None:
+    """The J1 candle maker (retail_goods, AI-proposed, unedited) stays T1."""
+    eff = f.eff(industry_id="retail_goods", industry_confidence=0.9)
+    d = decide(baseline, eff, f.passing(eff), [])
+    assert d.tier is Tier.T1_AUTO_APPROVE
+    assert "industry_uncorroborated" not in d.reason_codes

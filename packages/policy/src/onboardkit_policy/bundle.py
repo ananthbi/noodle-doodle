@@ -112,6 +112,9 @@ def cross_field_errors(doc: BundleDocument) -> list[str]:
     """Rules JSON Schema cannot express (see the policy/region/integrations schema descriptions)."""
     errors: list[str] = []
     errors += _policy_errors(doc.policy)
+    unknown = [i for i in doc.policy.corroboration_required_industries if i not in doc.industries]
+    if unknown:
+        errors.append(f"policy.corroboration_required_industries: unknown industries {unknown}")
     if UNKNOWN_INDUSTRY not in doc.industries:
         errors.append(f"industry pack '{UNKNOWN_INDUSTRY}' is required as the fallback")
     for key, ind in doc.industries.items():

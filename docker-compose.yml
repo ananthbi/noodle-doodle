@@ -24,8 +24,8 @@ x-core-env: &core-env
   REDIS_URL: redis://redis:6379/0
   VAULT_URL: http://vault:8100
   FETCHER_URL: http://fetcher:8200
-  # Key for aud=vault internal tokens (api, worker, vault). The fetcher key is worker-only (below).
-  VAULT_INTERNAL_SECRET: ${VAULT_INTERNAL_SECRET:-dev-vault-internal-secret-change-me-00000000}
+  # Vault keys are per caller (threat model T-V1): VAULT_API_SECRET on api, VAULT_WORKER_SECRET on
+  # worker, both on vault. They are set per service below, not here. The fetcher key is worker-only.
   SESSION_JWT_SECRET: ${SESSION_JWT_SECRET:-dev-session-secret-change-me-00000000000000000}
   OIDC_ISSUER: ${OIDC_ISSUER:-http://localhost:8000/dev-oidc}
   OIDC_AUDIENCE: ${OIDC_AUDIENCE:-onboardkit-api}
@@ -45,6 +45,7 @@ x-core-env: &core-env
   # raises them: k6 and Schemathesis drive every request from one runner address and token.
   RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-600}
   SESSION_CREATE_PER_MINUTE: ${SESSION_CREATE_PER_MINUTE:-10}
+  WEBHOOK_RATE_LIMIT_PER_MINUTE: ${WEBHOOK_RATE_LIMIT_PER_MINUTE:-120}
   OTEL_EXPORTER_OTLP_ENDPOINT: *otel-endpoint
 
 services:
@@ -158,7 +159,9 @@ services:
     environment:
       ENV: ${ENV:-local}
       VAULT_DATABASE_URL: postgresql+asyncpg://onboardkit_vault_app:${ONBOARDKIT_VAULT_APP_PASSWORD:-localdev-not-a-secret}@postgres:5432/onboardkit_vault
-      VAULT_INTERNAL_SECRET: ${VAULT_INTERNAL_SECRET:-dev-vault-internal-secret-change-me-00000000}
+      # Both per-caller keys: the key that verifies a token decides the caller (T-V1).
+      VAULT_API_SECRET: ${VAULT_API_SECRET:-dev-vault-api-secret-change-me-000000000000}
+      VAULT_WORKER_SECRET: ${VAULT_WORKER_SECRET:-dev-vault-worker-secret-change-me-0000000000}
       DEV_KEK_B64: ${DEV_KEK_B64:-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=}
       VENDOR_MODE: ${VENDOR_MODE:-mock}
       MOCK_VENDOR_URL: http://mockserver:8900
@@ -181,7 +184,7 @@ services:
       dockerfile: services/fetcher/Dockerfile
     environment:
       ENV: ${ENV:-local}
-      # Its own key only: the fetcher never holds VAULT_INTERNAL_SECRET (ADR-0003).
+      # Its own key only: the fetcher never holds a vault key (ADR-0003).
       FETCHER_INTERNAL_SECRET: ${FETCHER_INTERNAL_SECRET:-dev-fetcher-internal-secret-change-me-000000}
       # Offline fixture mode (synthetic sites, no internet egress). local/test only.
       FETCHER_FIXTURES: /app/fixtures/sites.json
@@ -200,7 +203,8 @@ services:
     environment:
       <<: *core-env
       OTEL_SERVICE_NAME: api
-      # BYPASSRLS login used only by /v1/admin/tenants (every use is audited); see coordination.md.
+      VAULT_API_SECRET: ${VAULT_API_SECRET:-dev-vault-api-secret-change-me-000000000000}
+      # BYPASSRLS login used only by /v1/admin/tenants (list and create are written to platform_audit_log).
       PLATFORM_DATABASE_URL: postgresql+asyncpg://onboardkit_platform:${ONBOARDKIT_PLATFORM_PASSWORD:-localdev-platform-not-a-secret}@postgres:5432/onboardkit
     ports:
       - "127.0.0.1:8000:8000"
@@ -221,6 +225,7 @@ services:
       dockerfile: services/worker/Dockerfile
     environment:
       <<: *core-env
+      VAULT_WORKER_SECRET: ${VAULT_WORKER_SECRET:-dev-vault-worker-secret-change-me-0000000000}
       FETCHER_INTERNAL_SECRET: ${FETCHER_INTERNAL_SECRET:-dev-fetcher-internal-secret-change-me-000000}
       LLM_PROVIDER: ${LLM_PROVIDER:-offline}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://onboardkit.example/schemas/packs/policy.schema.json",
   "title": "Global policy",
-  "description": "Thresholds, signal weights, sanctions thresholds, conditions and decision templates shared by every region and industry (ADR-0001, ADR-0002). Cross-field rules the validator CLI enforces (JSON Schema cannot): auto_approve_max <= conditional_max; sanctions.review_min_score < sanctions.auto_decline_min_score; every force_review signal has a weight; every template_id referenced by a condition exists in decision_templates; the required templates listed in $defs/RequiredTemplates exist.",
+  "description": "Thresholds, signal weights, sanctions thresholds, conditions and decision templates shared by every region and industry (ADR-0001, ADR-0002). Cross-field rules the validator CLI enforces (JSON Schema cannot): auto_approve_max <= conditional_max; sanctions.review_min_score < sanctions.auto_decline_min_score; every force_review signal has a weight; every corroboration_required_industries id is an industry pack; every template_id referenced by a condition exists in decision_templates; the required templates listed in $defs/RequiredTemplates exist.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -51,6 +51,12 @@
       "type": "number",
       "minimum": 0,
       "maximum": 1
+    },
+    "corroboration_required_industries": {
+      "description": "Industry ids adjacent to restricted ones (threat model T-L3). When the industry came from the intake agent and the merchant confirmed it unedited (industry_confidence < 1.0), a case in one of these industries cannot be approved automatically: decide() adds industry_uncorroborated (T3). Merchant-chosen industries (confidence 1.0) are corroborated. Overlays may add ids; removing one is a loosening that needs platform approval (guardrail corroboration_industry_removed).",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "common.schema.json#/$defs/PackId" }
     },
     "sanctions": {
       "description": "Decline protocol thresholds on the vendor match score (ADR-0001 D6). Score >= auto_decline_min_score AND a secondary attribute match -> legal_prohibition decline. review_min_score <= score < auto_decline_min_score (or a strong score without a secondary match) -> potential match, T3.",

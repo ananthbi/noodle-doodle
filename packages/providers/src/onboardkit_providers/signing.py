@@ -70,6 +70,8 @@ def standard_webhooks_verify(
     now: float | None = None,
     tolerance_s: int = REPLAY_WINDOW_S,
 ) -> bool:
+    if not secret:  # an unconfigured (empty) key must never verify anything
+        return False
     h = _lower(headers)
     msg_id = h.get("webhook-id")
     ts = _parse_ts(h.get("webhook-timestamp"))
@@ -101,7 +103,7 @@ def persona_verify(
     tolerance_s: int = REPLAY_WINDOW_S,
 ) -> bool:
     raw = _lower(headers).get("persona-signature")
-    if not raw:
+    if not raw or not secret:  # an unconfigured (empty) key must never verify anything
         return False
     current = time.time() if now is None else now
     for sig_set in raw.split():

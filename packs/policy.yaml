@@ -26,6 +26,18 @@ force_review_signals:
 # blocks an automated prohibited-industry decline (T3 instead).
 industry_low_confidence_below: 0.6
 
+# Threat model T-L3 / decision Q1: industries adjacent to restricted ones. If the intake agent proposed one of
+# these and the merchant confirmed it without editing it, the case needs corroboration before any automated
+# approval; otherwise decide() adds industry_uncorroborated (T3). Corroboration today = the merchant picked the
+# industry themselves (industry_confidence 1.0). Web presence is pass/warn only and has no category-match signal.
+# - food_beverage: the nearest low-risk neighbour of restricted cbd_nutraceutical. CBD/supplement edibles,
+#   gummies, tinctures and "wellness" drinks are the classic misclassification into food and drink.
+# Deliberately NOT listed: retail_goods. It also borders cbd_nutraceutical (soaps, "wellness oils") and weapons
+# (accessories), but listing it would send every AI-classified retail merchant (including the J1 candle maker)
+# to review. Revisit once a web-presence category-match signal exists.
+corroboration_required_industries:
+  - food_beverage
+
 # PLACEHOLDER values: ADR-0001 question 2 leaves the defaults to vendor setup (ADR-0008, OpenSanctions
 # scoring guidance). Revisit before any sandbox or production use.
 sanctions:

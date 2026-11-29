@@ -1,8 +1,9 @@
 # Fly.io app: vault (PII vault, internal only). ADR-0003/0006/0007: always-on, min 1 machine, NO public IPs.
 # Reachable only from api/worker over the encrypted private network (6PN) via Flycast:
 #   http://<prefix>-vault.flycast:8100   (allocate with: fly ips allocate-v6 --private -a <prefix>-vault)
-# deploy.yml passes --no-public-ips --flycast. Callers authenticate with the internal HS256 token
-# (VAULT_INTERNAL_SECRET, held only by api/worker/vault); app-level mTLS at this boundary is a tracked hardening item (ADR-0003).
+# deploy.yml passes --no-public-ips --flycast. Callers authenticate with an internal HS256 token signed with their own
+# key (VAULT_API_SECRET from api, VAULT_WORKER_SECRET from worker; the vault holds both and binds `sub` to the key,
+# threat model T-V1); app-level mTLS at this boundary is a tracked hardening item (ADR-0003).
 app = "onboardkit-vault"
 primary_region = "iad"
 kill_signal = "SIGTERM"
@@ -18,8 +19,9 @@ kill_timeout = "30s"
   # Fail-closed default: deploy.yml overrides with --env ENV=sandbox|prod. Never local/test on Fly (the
   # services also refuse ENV=local|test when FLY_APP_NAME is set).
   ENV = "prod"
-  # Secrets via `fly secrets` only: VAULT_DATABASE_URL, MIGRATIONS_VAULT_DATABASE_URL, VAULT_INTERNAL_SECRET,
-  # vendor keys used by detokenize-and-forward, and the KEK. No KMS adapter exists yet, so sandbox uses a random
+  # Secrets via `fly secrets` only: VAULT_DATABASE_URL, MIGRATIONS_VAULT_DATABASE_URL, VAULT_API_SECRET,
+  # VAULT_WORKER_SECRET, the forward vendor keys (OPENSANCTIONS_API_KEY, optional MIDDESK_API_KEY; no Persona or
+  # PayPal keys), and the KEK. No KMS adapter exists yet, so sandbox uses a random
   # DEV_KEK_B64 (`openssl rand -base64 32`; the all-zero placeholder is refused). Settings refuse it in ENV=prod.
   PORT = "8100"
   HOST = "::"

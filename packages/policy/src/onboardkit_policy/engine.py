@@ -14,6 +14,10 @@ from .models import CheckResult, Decision, EffectivePolicy, Money, Signal, Tier
 from .packs import GlobalPolicy
 
 LOW_CONFIDENCE_SIGNAL = "industry_low_confidence"
+UNCORROBORATED_INDUSTRY = "industry_uncorroborated"
+#: Confidence the worker sets when the merchant picked the industry themselves (confirm_and_pin);
+#: the intake agent caps model/heuristic confidence below it (onboardkit_agents.intake).
+MERCHANT_CHOSEN_CONFIDENCE = 1.0
 SANCTIONS_CHECK = "sanctions"
 
 TEMPLATE_FOR_TIER: dict[Tier, str] = {
@@ -78,6 +82,12 @@ def _industry_findings(eff: EffectivePolicy, pol: GlobalPolicy) -> list[Finding]
             findings.append((Tier.T3_REVIEW, "prohibited_industry_unconfirmed"))
     if eff.restricted:
         findings.append((Tier.T3_REVIEW, "restricted_industry"))
+    # T-L3: an AI-proposed industry next to a restricted one is not trusted for an automated
+    # approval unless corroborated. The only corroboration available today is the merchant choosing
+    # the industry themselves; web presence is pass/warn and carries no category match yet.
+    merchant_chose = eff.industry_confidence >= MERCHANT_CHOSEN_CONFIDENCE
+    if eff.industry_id in pol.corroboration_required_industries and not merchant_chose:
+        findings.append((Tier.T3_REVIEW, UNCORROBORATED_INDUSTRY))
     return findings
 
 

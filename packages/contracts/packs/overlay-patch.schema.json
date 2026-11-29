@@ -197,6 +197,7 @@
           "additionalProperties": { "$ref": "common.schema.json#/$defs/RiskPoints" }
         },
         "force_review_signals": { "$ref": "#/$defs/CodeListOp" },
+        "corroboration_required_industries": { "$ref": "#/$defs/PackIdListOp" },
         "industry_low_confidence_below": { "type": "number", "minimum": 0, "maximum": 1 },
         "sanctions": {
           "type": "object",

@@ -14,21 +14,24 @@ from structlog.testing import capture_logs
 
 from onboardkit_providers import ProviderSettings, build_providers
 from onboardkit_vault.app import create_app
+from onboardkit_vault.auth import InternalAuthError, verify_internal_token
 from onboardkit_vault.service import VaultService
 from onboardkit_vault.settings import VaultSettings
 
-SECRET = "unit-test-internal-secret-0123456789abcdef"
 TENANT = "ten_default"
 SUBJECT = "mrc_0190f5b2-7c1e-7a00-8000-000000000001"
 EMAIL = "maya.synthetic@example.com"
 
 
 @pytest.fixture
-async def client(service: VaultService) -> AsyncIterator[httpx.AsyncClient]:
+async def client(
+    service: VaultService, caller_keys: dict[str, str]
+) -> AsyncIterator[httpx.AsyncClient]:
     settings = VaultSettings(
         env="test",
         vault_database_url="sqlite+aiosqlite:///:memory:",
-        vault_internal_secret=SecretStr(SECRET),
+        vault_api_secret=SecretStr(caller_keys["api"]),
+        vault_worker_secret=SecretStr(caller_keys["worker"]),
         dev_kek_b64=SecretStr(base64.b64encode(bytes(range(32))).decode()),
     )
     app = create_app(
@@ -122,7 +125,11 @@ async def test_happy_path_over_http(
         ({"aud": "fetcher"}, 401, "invalid_token"),
         ({"ttl": -120}, 401, "invalid_token"),
         ({"ttl": 3600}, 401, "token_lifetime_too_long"),
-        ({"sub": "web"}, 403, "caller_not_allowed"),
+        # No key belongs to "web": whichever key signed it, `sub` does not match its caller.
+        ({"sub": "web"}, 403, "caller_key_mismatch"),
+        # T-V1: a peer signing with its own key cannot claim to be the other caller.
+        ({"sub": "api", "signer": "worker"}, 403, "caller_key_mismatch"),
+        ({"sub": "worker", "signer": "api"}, 403, "caller_key_mismatch"),
     ],
 )
 async def test_auth_matrix(
@@ -209,11 +216,12 @@ async def test_health_and_readiness(client: httpx.AsyncClient) -> None:
     assert (await client.get("/readyz")).json() == {"status": "ready"}
 
 
-async def test_readiness_reports_db_failure(service: VaultService) -> None:
+async def test_readiness_reports_db_failure(caller_keys: dict[str, str]) -> None:
     settings = VaultSettings(
         env="test",
         vault_database_url="sqlite+aiosqlite:////nonexistent-dir/vault.db",
-        vault_internal_secret=SecretStr(SECRET),
+        vault_api_secret=SecretStr(caller_keys["api"]),
+        vault_worker_secret=SecretStr(caller_keys["worker"]),
         dev_kek_b64=SecretStr(base64.b64encode(bytes(range(32))).decode()),
     )
     app = create_app(settings, providers=build_providers(ProviderSettings(env="test")))
@@ -222,11 +230,13 @@ async def test_readiness_reports_db_failure(service: VaultService) -> None:
     assert (resp.status_code, resp.json()["code"]) == (503, "dependency_unavailable")
 
 
-async def test_token_signed_with_fetcher_key_is_rejected(client: httpx.AsyncClient) -> None:
+async def test_token_signed_with_fetcher_key_is_rejected(
+    client: httpx.AsyncClient, caller_keys: dict[str, str]
+) -> None:
     """A compromised fetcher holds only FETCHER_INTERNAL_SECRET; it must not be able to pose as
     the worker (or anyone) at the vault, even with perfectly formed `sub=worker, aud=vault`."""
     fetcher_key = "unit-test-fetcher-only-secret-0123456789ab"
-    assert fetcher_key != SECRET
+    assert fetcher_key not in caller_keys.values()
     now = int(time.time())
     forged = jwt.encode(
         {"sub": "worker", "aud": "vault", "iat": now, "exp": now + 60}, fetcher_key, "HS256"
@@ -242,3 +252,22 @@ async def test_token_signed_with_fetcher_key_is_rejected(client: httpx.AsyncClie
         headers={"Authorization": f"Bearer {forged}"},
     )
     assert shred.status_code == 401
+
+
+def test_verify_internal_token_caller_must_be_allowed() -> None:
+    """Key/sub agreement is necessary, not sufficient: the caller must also be allowed."""
+    keys = {"api": "a" * 32, "worker": "w" * 32}
+    now = int(time.time())
+    token = jwt.encode({"sub": "api", "aud": "vault", "iat": now, "exp": now + 60}, "a" * 32)
+    header = f"Bearer {token}"
+    assert (
+        verify_internal_token(
+            header, keys=keys, audience="vault", allowed_callers=frozenset({"api"})
+        )
+        == "api"
+    )
+    with pytest.raises(InternalAuthError) as err:
+        verify_internal_token(
+            header, keys=keys, audience="vault", allowed_callers=frozenset({"worker"})
+        )
+    assert (err.value.code, err.value.status) == ("caller_not_allowed", 403)

@@ -15,7 +15,9 @@ from onboardkit_vault.db import make_engine, metadata
 from onboardkit_vault.service import VaultService
 from onboardkit_vault.settings import VaultSettings
 
-SECRET = "unit-test-internal-secret-0123456789abcdef"
+API_SECRET = "unit-test-vault-api-secret-0123456789abcdef"
+WORKER_SECRET = "unit-test-vault-worker-secret-0123456789abcd"
+CALLER_KEYS = {"api": API_SECRET, "worker": WORKER_SECRET}
 KEK = bytes(range(32))
 TENANT = "ten_default"
 OTHER_TENANT = "ten_0190f5b2-7c1e-7a00-8000-0000000000aa"
@@ -27,11 +29,17 @@ def vault_settings(**kw: object) -> VaultSettings:
     base: dict[str, object] = {
         "env": "test",
         "vault_database_url": "sqlite+aiosqlite:///:memory:",
-        "vault_internal_secret": SecretStr(SECRET),
+        "vault_api_secret": SecretStr(API_SECRET),
+        "vault_worker_secret": SecretStr(WORKER_SECRET),
         "dev_kek_b64": SecretStr(base64.b64encode(KEK).decode()),
     }
     base.update(kw)
     return VaultSettings(**base)  # type: ignore[arg-type]
+
+
+@pytest.fixture
+def caller_keys() -> dict[str, str]:
+    return dict(CALLER_KEYS)
 
 
 @pytest.fixture
@@ -50,9 +58,13 @@ def service(engine: AsyncEngine) -> VaultService:
 
 @pytest.fixture
 def internal_token() -> Callable[..., str]:
-    def _mint(sub: str = "worker", aud: str = "vault", ttl: int = 60) -> str:
+    def _mint(
+        sub: str = "worker", aud: str = "vault", ttl: int = 60, signer: str | None = None
+    ) -> str:
+        """Sign with the caller's own key; `signer` names another caller's key (to forge)."""
         now = int(time.time())
         claims = {"sub": sub, "aud": aud, "iat": now, "exp": now + ttl}
-        return jwt.encode(claims, SECRET, algorithm="HS256")
+        key = CALLER_KEYS.get(signer or sub, API_SECRET)
+        return jwt.encode(claims, key, algorithm="HS256")
 
     return _mint

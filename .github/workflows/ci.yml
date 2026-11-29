@@ -97,7 +97,8 @@ jobs:
       DATABASE_URL: postgresql+asyncpg://onboardkit_app:localdev-not-a-secret@localhost:5432/onboardkit
       VAULT_DATABASE_URL: postgresql+asyncpg://onboardkit_vault_app:localdev-not-a-secret@localhost:5432/onboardkit_vault
       REDIS_URL: redis://localhost:6379/0
-      VAULT_INTERNAL_SECRET: ci-vault-internal-secret-not-a-secret-000000
+      VAULT_API_SECRET: ci-vault-api-secret-not-a-secret-00000000000
+      VAULT_WORKER_SECRET: ci-vault-worker-secret-not-a-secret-000000000
       FETCHER_INTERNAL_SECRET: ci-fetcher-internal-secret-not-a-secret-0000
       SESSION_JWT_SECRET: ci-session-secret-not-a-secret-0000000000000
       DEV_KEK_B64: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=

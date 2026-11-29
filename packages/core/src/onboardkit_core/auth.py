@@ -1,9 +1,11 @@
 """Token minting and verification (ADR-0010).
 
 * Merchant session JWT: HS256 with SESSION_JWT_SECRET (claims in openapi.yaml `sessionBearer`).
-* Internal service token: HS256 with the *target's* key (VAULT_INTERNAL_SECRET for `aud=vault`,
-  FETCHER_INTERNAL_SECRET for `aud=fetcher`), `sub` = caller, `aud` = target, 60 s TTL. Per-target
-  keys mean the fetcher (which parses untrusted content) cannot mint tokens the vault accepts.
+* Internal service token: HS256, `sub` = caller, `aud` = target, 60 s TTL. Vault tokens use a
+  per-caller key (VAULT_API_SECRET from the api, VAULT_WORKER_SECRET from the worker; the vault
+  binds `sub` to the key that verified it); fetcher tokens use FETCHER_INTERNAL_SECRET. So the
+  fetcher (which parses untrusted content) cannot mint tokens the vault accepts, and api and
+  worker cannot impersonate each other at the vault.
   The M1 stand-in for workload identity (ADR-0003).
 * Staff OIDC access token: RS256/ES256 from OIDC_ISSUER, audience OIDC_AUDIENCE, verified against
   JWKS.

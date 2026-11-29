@@ -10,15 +10,23 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 
 Env = Literal["local", "test", "sandbox", "prod"]
-SecretName = Literal["vault_internal_secret", "fetcher_internal_secret", "session_jwt_secret"]
+SecretName = Literal[
+    "vault_api_secret", "vault_worker_secret", "fetcher_internal_secret", "session_jwt_secret"
+]
 _SECRET_NAMES: tuple[SecretName, ...] = (
-    "vault_internal_secret",
+    "vault_api_secret",
+    "vault_worker_secret",
     "fetcher_internal_secret",
     "session_jwt_secret",
 )
+#: Held by one service each; the owning service fails fast at startup via `secret()`.
+_PER_SERVICE_SECRETS: frozenset[SecretName] = frozenset(
+    {"vault_api_secret", "vault_worker_secret", "fetcher_internal_secret"}
+)
 
 _MIN_SECRET_BYTES = 32
-_DEV_VAULT_INTERNAL_SECRET = "dev-vault-internal-secret-change-me-00000000"  # noqa: S105 - dev-only
+_DEV_VAULT_API_SECRET = "dev-vault-api-secret-change-me-000000000000"  # noqa: S105 - dev-only
+_DEV_VAULT_WORKER_SECRET = "dev-vault-worker-secret-change-me-0000000000"  # noqa: S105 - dev-only
 _DEV_FETCHER_INTERNAL_SECRET = "dev-fetcher-internal-secret-change-me-000000"  # noqa: S105 - dev-only
 _DEV_SESSION_SECRET = "dev-session-secret-change-me-00000000000000000"  # noqa: S105 - dev-only default
 
@@ -41,9 +49,12 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
     vault_url: str = "http://localhost:8100"
     fetcher_url: str = "http://localhost:8200"
-    #: HS256 key for internal tokens whose audience is the vault. Held by api, worker and vault
-    #: only (never the fetcher), so a compromised fetcher cannot mint vault tokens.
-    vault_internal_secret: SecretStr | None = None
+    #: Per-caller HS256 keys for internal tokens whose audience is the vault (threat model T-V1).
+    #: The api holds only VAULT_API_SECRET, the worker only VAULT_WORKER_SECRET; the vault holds
+    #: both and binds `sub` to the key that verified the token, so neither can pose as the other.
+    #: The fetcher holds neither. Optional here; the owning service requires its own at startup.
+    vault_api_secret: SecretStr | None = None
+    vault_worker_secret: SecretStr | None = None
     #: HS256 key for internal tokens whose audience is the fetcher. Held by worker and fetcher.
     #: Optional here because the api never calls the fetcher; the worker requires it at startup.
     fetcher_internal_secret: SecretStr | None = None
@@ -61,6 +72,9 @@ class Settings(BaseSettings):
     rate_limit_per_minute: int = 600
     #: Per-client-address budget for anonymous POST /v1/sessions (each creates rows and a workflow).
     session_create_per_minute: int = 10
+    #: Per-client-address budget for /v1/webhooks/* (threat model T-W4). Generous: vendors deliver
+    #: from a few addresses and retry on 429 (Retry-After is sent).
+    webhook_rate_limit_per_minute: int = 120
     db_pool_size: int = 10
     db_statement_timeout_ms: int = 5000
 
@@ -98,23 +112,26 @@ class Settings(BaseSettings):
             msg = f"ENV={self.env} is not allowed on Fly (FLY_APP_NAME is set)"
             raise ValueError(msg)
         if self.is_dev:
-            if self.vault_internal_secret is None:
-                self.vault_internal_secret = SecretStr(_DEV_VAULT_INTERNAL_SECRET)
+            if self.vault_api_secret is None:
+                self.vault_api_secret = SecretStr(_DEV_VAULT_API_SECRET)
+            if self.vault_worker_secret is None:
+                self.vault_worker_secret = SecretStr(_DEV_VAULT_WORKER_SECRET)
             if self.fetcher_internal_secret is None:
                 self.fetcher_internal_secret = SecretStr(_DEV_FETCHER_INTERNAL_SECRET)
             if self.session_jwt_secret is None:
                 self.session_jwt_secret = SecretStr(_DEV_SESSION_SECRET)
             return self
         dev_defaults = {
-            _DEV_VAULT_INTERNAL_SECRET,
+            _DEV_VAULT_API_SECRET,
+            _DEV_VAULT_WORKER_SECRET,
             _DEV_FETCHER_INTERNAL_SECRET,
             _DEV_SESSION_SECRET,
         }
         present: list[str] = []
         for name in _SECRET_NAMES:
             value: SecretStr | None = getattr(self, name)
-            if value is None and name == "fetcher_internal_secret":
-                continue  # only the worker needs it; `secret()` fails fast there
+            if value is None and name in _PER_SERVICE_SECRETS:
+                continue  # only one service needs it; `secret()` fails fast there
             if value is None or len(value.get_secret_value().encode()) < _MIN_SECRET_BYTES:
                 msg = f"{name.upper()} must be set (>= {_MIN_SECRET_BYTES} bytes) in env={self.env}"
                 raise ValueError(msg)
@@ -124,7 +141,8 @@ class Settings(BaseSettings):
             present.append(value.get_secret_value())
         if len(set(present)) != len(present):
             msg = (
-                "VAULT_INTERNAL_SECRET, FETCHER_INTERNAL_SECRET and SESSION_JWT_SECRET must differ"
+                "VAULT_API_SECRET, VAULT_WORKER_SECRET, FETCHER_INTERNAL_SECRET and "
+                "SESSION_JWT_SECRET must differ"
             )
             raise ValueError(msg)
         return self

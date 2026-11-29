@@ -18,9 +18,9 @@
 | Container | Role | Reachability | Holds |
 |---|---|---|---|
 | `web` (Next.js) | Merchant UI | Public | No secrets; session token in `sessionStorage` (coordination.md, Frontend F-1) |
-| `api` (FastAPI) | Sessions, cases, SSE, webhook ingress, admin | Public (the only public Fly app, `infra/fly/api.toml:30`) | `SESSION_JWT_SECRET`, `VAULT_INTERNAL_SECRET`, core DB (app + platform roles), Redis |
-| `worker` (DBOS) | Durable workflow, intake agent, vendor calls, policy decide | Private (Flycast) | `VAULT_INTERNAL_SECRET`, `FETCHER_INTERNAL_SECRET`, LLM key, core DB, vendor keys |
-| `vault` | Tokenize, reveal, detokenize-and-forward, crypto-shred | Private | Vault DB, KEK (`DEV_KEK_B64`), `VAULT_INTERNAL_SECRET`, sanctions/KYB vendor keys |
+| `api` (FastAPI) | Sessions, cases, SSE, webhook ingress, admin | Public (the only public Fly app, `infra/fly/api.toml:30`) | `SESSION_JWT_SECRET`, `VAULT_API_SECRET`, Persona webhook secret, PayPal client + webhook id, core DB (app + platform roles), Redis |
+| `worker` (DBOS) | Durable workflow, intake agent, vendor calls, policy decide | Private (Flycast) | `VAULT_WORKER_SECRET`, `FETCHER_INTERNAL_SECRET`, LLM key, core DB, Persona API key, PayPal client |
+| `vault` | Tokenize, reveal, detokenize-and-forward, crypto-shred | Private | Vault DB, KEK (`DEV_KEK_B64`), `VAULT_API_SECRET` + `VAULT_WORKER_SECRET`, sanctions/KYB vendor keys |
 | `fetcher` | Fetch merchant URLs, HTML to text | Private; internet egress | `FETCHER_INTERNAL_SECRET` only (`services/fetcher/src/onboardkit_fetcher/settings.py:1-6`) |
 | `mockserver` | Vendor emulator, signs mock webhooks | Local/CI only | `MOCK_WEBHOOK_SECRET` |
 | Postgres core (`onboardkit`, `onboardkit_dbos_sys`) | Cases, transcript, events, decisions, audit, DBOS state | Private | Tokens, business facts, free-text transcript |
@@ -96,7 +96,7 @@ vendor-hosted flows; nothing raw to the LLM by design).
 | A4 | Audit chains | `audit_log`, `platform_audit_log` (core); `reveal_audit` (vault) | Loss of non-repudiation and replay evidence |
 | A5 | Policy bundles | `packs/`, `tenants/` in Git and images; pinned `bundle_hash` per case | Wrong tiers, limits or checks for every merchant |
 | A6 | Decisions and case state | `decisions` (append-only), `cases.status` | Fraudulent approval, wrongful decline |
-| A7 | Internal service secrets | `VAULT_INTERNAL_SECRET`, `FETCHER_INTERNAL_SECRET`, `SESSION_JWT_SECRET`, DB passwords | Impersonation of services or merchants |
+| A7 | Internal service secrets | `VAULT_API_SECRET`, `VAULT_WORKER_SECRET`, `FETCHER_INTERNAL_SECRET`, `SESSION_JWT_SECRET`, DB passwords | Impersonation of services or merchants |
 | A8 | Webhook secrets and vendor keys | `PERSONA_WEBHOOK_SECRET`, `PAYPAL_WEBHOOK_ID`, `MOCK_WEBHOOK_SECRET`, vendor API keys, LLM key | Forged KYC/payment events; vendor and LLM spend |
 
 ## 3. Attack surfaces
@@ -154,21 +154,21 @@ vendor-hosted flows; nothing raw to the LLM by design).
 | T-W1 | S/T | Forged KYC or payment event to push a case to LIVE | Signature verified over raw bytes before parsing (`routes/webhooks.py:44-54`); constant-time compare (`signing.py:84,114`) | Low | — |
 | T-W2 | R/T | Replay of a captured webhook | 5-min window (`signing.py:21`, `paypal.py:155`); dedupe PK; DBOS idempotency key `<vendor>:<event_id>` (`routes/webhooks.py:100`) | Low | — |
 | T-W3 | S | A ref recorded by the mock provider resolved by a real vendor's webhook | `'mock'` refs trusted only when `providers.mode == "mock"` (`services/api/src/onboardkit_api/webhooks.py:46,77,107`); `VENDOR_MODE=mock` refused in prod (`providers/settings.py:41-42`); dev mock secret only in local/test (`settings.py:45-50`) | Low | — |
-| T-W4 | D | Forged PayPal-shaped requests make `api` call PayPal's verify endpoint (amplification); repeated vendor failures can open the breaker (5 failures, 30 s) and 503 legitimate webhooks | Webhook routes are exempt from rate limits (`middleware.py:39`); PayPal retries delivery; 503 carries `Retry-After` | Med | Per-IP webhook budget; cheap pre-checks (cert URL host allowlist) before the postback; Cloudflare WAF rule |
-| T-W5 | T | Payment for a different amount or currency marks the case LIVE | `mark_live` refuses an amount/currency mismatch (§5) | Low (Med if amount absent, see §6 G9) | Require amount on completed events |
+| T-W4 | D | Forged PayPal-shaped requests make `api` call PayPal's verify endpoint (amplification); repeated vendor failures can open the breaker (5 failures, 30 s) and 503 legitimate webhooks | **2026-11-28:** per-address webhook budget checked before verification (`WEBHOOK_RATE_LIMIT_PER_MINUTE`, default 120/min, `middleware.py`; 429 with `Retry-After`, vendors retry); PayPal retries delivery; 503 carries `Retry-After` | Low–Med (a distributed flood still reaches the postback) | Cheap pre-checks (cert URL host allowlist) before the postback; Cloudflare WAF rule |
+| T-W5 | T | Payment for a different amount or currency marks the case LIVE | `mark_live` refuses an amount/currency mismatch, and since 2026-11-28 a completion with no amount or currency (§5, G9) | Low | — |
 | T-W6 | I | Webhook body (payer/inquiry PII) persisted or logged | Only SHA-256 stored; parsers read ids/amounts only (`paypal.py:182-208`); body never logged (`routes/webhooks.py:3-6`) | Low | — |
 
 ### 4.3 Vault (S8–S11), the main data boundary
 
 | ID | STRIDE | Threat | Current mitigation | Residual | Planned |
 |---|---|---|---|---|---|
-| T-V1 | S/E | Caller impersonation between `api` and `worker`: both hold the same `VAULT_INTERNAL_SECRET`, so either can mint `sub=worker` or `sub=api`. `FORWARD_CALLERS`/`SHRED_CALLERS`/`REVEAL_PURPOSES` stop bugs, not a compromised peer | Fetcher cannot mint vault tokens (separate key, `settings.py:44-49`); tokens ≤ 300 s; private network only | Med | Per-caller keys or asymmetric workload tokens; app-level mTLS at the vault boundary (ADR-0003, not built) |
+| T-V1 | S/E | Caller impersonation between `api` and `worker` at the vault | **2026-11-28:** per-caller keys: api holds only `VAULT_API_SECRET`, worker only `VAULT_WORKER_SECRET`; the vault derives the caller from the key that verified the token and rejects a `sub` naming another caller (403 `caller_key_mismatch`, `services/vault/src/onboardkit_vault/auth.py`). Fetcher holds no vault key; tokens ≤ 300 s; private network only | Low (the vault itself holds both keys) | Asymmetric workload tokens; app-level mTLS at the vault boundary (ADR-0003, not built) |
 | T-V2 | I | Exfiltrate a token's plaintext by forwarding it in a vendor field it was not stored for (e.g. `tax_id` as sanctions `name`) | Field-source check (§5) | Low | — |
 | T-V3 | I | Mix two merchants' values in one vendor call | Single-subject check (§5) | Low | Bind forward to the case's subject (vault does not know `case_id`; `KybParams.external_id` is unverified, `service.py:61-63`) |
 | T-V4 | T | Mislabelled tokenize (caller stores arbitrary text as `business_name`) | Field names are caller-chosen (`models.py:14`); AAD binds field so relabelling later fails (`crypto.py:94-96`) | Low | Field-name allowlist per caller |
 | T-V5 | I | Ciphertext or wrapped key copied across rows/tenants | AES-GCM AAD binds token, tenant, subject, field and key version (`crypto.py:86-96`); RLS + explicit tenant predicate (`db.py:246-261`) | Low | — |
 | T-V6 | I | KEK compromise: KEK is an env var in process memory; no KMS adapter yet | Vault refuses to start in `ENV=prod` and refuses the all-zero KEK outside local/test (`services/vault/src/onboardkit_vault/settings.py:36-44`); only vault holds it | **High** for sandbox once deployed | KMS adapter (ADR-0006); `KmsAdapter` protocol exists (`crypto.py:28-37`) |
-| T-V7 | D | Irreversible shred by the wrong caller | `SHRED_CALLERS={"api"}` (§5); audited; no route exposes it | Low (see T-V1) | DSAR flow with staff step-up and legal hold (ADR-0014, Proposed) |
+| T-V7 | D | Irreversible shred by the wrong caller | `SHRED_CALLERS={"api"}` (§5); audited; no route exposes it | Low | DSAR flow with staff step-up and legal hold (ADR-0014, Proposed) |
 | T-V8 | R | Deny a reveal/forward happened | Every attempt (allowed or denied) appended to a per-tenant hash chain in the same transaction (`db.py:264-312`); UPDATE/DELETE blocked by trigger and grants (`0001_vault_initial.py:92,126-131`) | Low | External anchoring |
 | T-V9 | I | Tenant/subject ids in vault access logs | Pseudonymous ids only; values never logged (`app.py:107-131`) | Low | `--no-access-log` (coordination.md, V-1..V-3) |
 
@@ -190,7 +190,7 @@ vendor-hosted flows; nothing raw to the LLM by design).
 | T-D1 | E | Any DB role executes the BYPASSRLS SECURITY DEFINER function to map vendor refs across tenants | `REVOKE ALL … FROM PUBLIC` then `GRANT EXECUTE … TO onboardkit_app` (§5); pinned `search_path`; returns ids only | Low | — |
 | T-D2 | I | Forgotten tenant context leaks rows | `current_setting('app.tenant_id', true)` → NULL matches nothing (`schema.sql:9-14`); FORCE RLS; composite `(tenant_id, id)` FKs | Low | RLS tests without the app layer as a CI gate (ADR-0016) |
 | T-D3 | T/R | Tamper with decisions, events or audit | Append-only triggers + insert-only grants (`schema.sql:387-400`) | Low (`onboardkit_app` can UPDATE `audit_chain_heads`; the verifier detects a head/chain mismatch) | External anchoring |
-| T-D4 | E | Platform role overuse | BYPASSRLS login only for admin routes (`docker-compose.yml:203-204`) | Med (reads are not audited, §6 D3) | Audit every platform-role use, as data-model.md states |
+| T-D4 | E | Platform role overuse | BYPASSRLS login only for admin routes; tenant create and list are written to `platform_audit_log` (2026-11-28); `resolve_vendor_ref` is a narrow ids-only SECURITY DEFINER read, documented as unaudited | Low–Med | — |
 | T-D5 | I | PII in DBOS system tables (not tenant-scoped) | Payloads are ids/codes/numbers only (data-model.md "Tenancy and RLS") | Low | Lint on workflow payload types |
 
 ### 4.6 LLM and agent threats (S13)
@@ -203,7 +203,7 @@ reaches merchants in M1.
 |---|---|---|---|---|---|
 | T-L1 | LLM01 / ASI01 | Indirect prompt injection in a fetched merchant page steers the draft (e.g. a low-risk `industry_id`) | Pages fenced, escaped, capped at 8 000 chars (`untrusted.py:161-180`); 12 regex patterns after NFKC/entity/zero-width normalisation (`untrusted.py:40-131`); any hit emits `prompt_injection_suspected`, escalation-only, weight from the pack (`untrusted.py:146-154`; `packages/policy/src/onboardkit_policy/models.py:98-106`); `industry_id` constrained to the pack enum, unknown → `_unknown`/0.0 (`intake.py:102-107,171-174`); required checks still run | **Med** | Classifier signal + red-team suite with 100% recall gate (ADR-0015, Proposed, not built) |
 | T-L2 | LLM01 | Direct injection in merchant chat | Same scan on merchant text (`intake.py:132-133`); text redacted, capped at 6 000 chars and fenced (`untrusted.py:208-211`, `anthropic_provider.py:85-86`) | Low (the merchant can misdescribe their business without the LLM; the LLM adds no authority) | As T-L1 |
-| T-L3 | ASI01 (**flag**) | LLM-proposed `industry_id`, `segment`, `country`, volume become policy inputs once the merchant clicks confirm, unedited. The confirmer may be the adversary. This is the one place model output reaches `decide()` | Prohibited-industry auto-decline needs `confirmed` and confidence ≥ 0.6; low confidence → T3; unknown signal codes → T3 (`engine.py:62`); missing check → T3 (`engine.py:121`) | Med | Product decision (§6 Q1): require an independent corroborating signal before T1 when the industry was not merchant-edited |
+| T-L3 | ASI01 (**flag**) | LLM-proposed `industry_id`, `segment`, `country`, volume become policy inputs once the merchant clicks confirm, unedited. The confirmer may be the adversary. This is the one place model output reaches `decide()` | Prohibited-industry auto-decline needs `confirmed` and confidence ≥ 0.6; low confidence → T3; unknown signal codes → T3 (`engine.py:62`); missing check → T3 (`engine.py:121`) | Med | **2026-11-28 (Q1):** pack list `policy.corroboration_required_industries` (`food_beverage`); an AI-proposed, unedited industry there gets `industry_uncorroborated` (T3) unless the merchant picked it (confidence 1.0, which the intake agent can no longer emit: capped at 0.99). No web-presence category-match signal exists yet |
 | T-L4 | LLM02 | PII to the LLM | Regex redaction of email, card, SSN, EIN, SIN, phone, DOB, long numbers before every call, pages included (`untrusted.py:184-205`); identity data goes to the vendor-hosted flow; `offline` by default and in CI | **Med**: personal names and street addresses are not redacted, and the business name is sent by design | NER-based redaction; ZDR with the provider before real traffic (`infra/README.md:134`, a bootstrap step, not code) |
 | T-L5 | LLM06 / ASI02 / ASI03 | Excessive agency or tool misuse | One tool, `record_output`, whose schema is the output (`anthropic_provider.py:4-11`); no tool touches decisions, limits, money, vault or fetcher; the agent holds no credentials | Low | — |
 | T-L6 | LLM05 | Improper output handling (invented URL triggers a fetch; malformed output used) | JSON Schema + strict pydantic validation; any failure → deterministic offline fallback (`anthropic_provider.py:9-11`); `web_url` kept only if the merchant typed it (`intake.py:175-178`) | Low | — |
@@ -230,10 +230,10 @@ reaches merchants in M1.
 | Change | Verified at | Effect |
 |---|---|---|
 | `forward()` requires each token's stored field to be an allowed source for the vendor field (`ForwardOp.sources`), and all tokens to share one subject | `services/vault/src/onboardkit_vault/service.py:66-102` (sources map), `:266-271` (field and subject check), `:288-289` (422 `forward_tokens_invalid`) | Closes T-V2, T-V3 (mixing). Denied attempts are still audited before the error |
-| `shred_subject` restricted to `SHRED_CALLERS = {"api"}` | `service.py:39-42`, `:318-319`, `:336-337` | Worker can no longer shred (T-V7). Not cryptographic while api and worker share a key (T-V1) |
+| `shred_subject` restricted to `SHRED_CALLERS = {"api"}` | `service.py:39-42`, `:318-319`, `:336-337` | Worker can no longer shred (T-V7). Cryptographic since per-caller keys (T-V1): the worker cannot sign as `api` |
 | `REVOKE ALL ON FUNCTION resolve_vendor_ref FROM PUBLIC` before the grant to `onboardkit_app` | `packages/contracts/db/schema.sql:396-397`; `packages/core/src/onboardkit_core/migrations/versions/0001_initial.py:408-409` | Closes T-D1 for roles other than the app role |
 | Webhook sources trust `mock`-recorded refs only when `VENDOR_MODE=mock` | `services/api/src/onboardkit_api/webhooks.py:42-46`, `:73-77`, `:106-112`; consumed at `routes/webhooks.py:63-68` | Closes T-W3 |
-| Worker `mark_live` refuses a capture whose amount or currency differs from the order | `services/worker/src/onboardkit_worker/steps.py:858-877`; amount and currency passed from the webhook at `workflow.py:215-224` | Closes T-W5 when the event carries an amount (gap G9) |
+| Worker `mark_live` refuses a capture whose amount or currency differs from the order | `services/worker/src/onboardkit_worker/steps.py:858-877`; amount and currency passed from the webhook at `workflow.py:215-224` | Closes T-W5; a missing amount or currency is a mismatch too (G9, closed) |
 
 ## 6. Known gaps, accepted risks, discrepancies and open items
 
@@ -243,13 +243,13 @@ reaches merchants in M1.
 |---|---|---|---|
 | G1 | No deployment; nothing here has been tested on Fly/Neon/Upstash | M1 ran on compose and an ephemeral CI stack | First sandbox deploy + ZAP baseline against it |
 | G2 | Single region (`iad`), free tiers, no SLA (`infra/fly/*.toml`) | $20/month (D1, ADR-0007) | Paid tiers per ADR-0007 |
-| G3 | Service-to-service auth is shared-key HS256, not mTLS; app-level mTLS at the vault boundary is planned, not built. Deviation from standards §7 per ADR-0003 | Budget rules out a mesh (ADR-0003) | Per-caller keys now (cheap); vault mTLS next |
+| G3 | Service-to-service auth is HS256 (per-caller keys at the vault since 2026-11-28), not mTLS; app-level mTLS at the vault boundary is planned, not built. Deviation from standards §7 per ADR-0003 | Budget rules out a mesh (ADR-0003) | Vault mTLS next |
 | G4 | No KMS adapter; KEK in env (T-V6). Vault refuses `ENV=prod`, so prod vault cannot start today | M1 is local/CI only | KMS adapter before any persistent sandbox holds vendor test data |
 | G5 | Rate limits keyed per IP for anonymous callers; LLM budget/limiter in process memory | No identity before claim; one worker instance | Redis-backed agent limits; per-tenant quotas; WAF |
 | G6 | No WAF, no per-app egress firewall (infra/README.md gap table) | Fly free tier limits | Cloudflare proxy + WAF; platform egress controls |
 | G7 | Privacy controls from ADR-0014 are **not built**: DSAR export/delete, retention jobs, legal hold, ADMT notices. Transcript and profile have no retention | ADR-0014 is Proposed | Accept ADR-0014, then build |
 | G8 | ADR-0015 eval and red-team suites are **not built**; injection detection is regex only; ZDR not yet confirmed with the provider | ADR-0015 is Proposed; `offline` default | Accept ADR-0015; CI gates per standards §2 item 5 |
-| G9 | A verified PayPal completion without an `amount` skips the amount check (`steps.py:873-875` only compares when not None; `paypal.py:195-198`) | Signature still required | Treat a missing amount as a mismatch |
+| G9 | **Closed 2026-11-28:** a completion without an amount or currency is treated as a mismatch (`mark_live`, `payment.amount_mismatch`) | — | — |
 | G10 | Merchant session tokens cannot be revoked; claim/magic-link verify is a stub (link logged in local/test, `routes/cases.py:189-192`) | M1 | Magic-link verify endpoint + revocation |
 
 ### 6.2 Discrepancies between docs and code
@@ -257,22 +257,21 @@ reaches merchants in M1.
 | ID | Docs say | Code does | Suggested owner action |
 |---|---|---|---|
 | D1 | `decisions.inputs` "must not include business name, description or message text" (`docs/architecture/data-model.md:148`) | **Fixed 2026-11-28:** the worker now drops `business_name`, `description` and `web_url` before storing `inputs.profile` (`_IDENTIFYING_PROFILE_FIELDS` in `services/worker/src/onboardkit_worker/steps.py`; asserted in `services/worker/tests/test_workflow.py`). `decide()` never read them, so replay is unaffected | — |
-| D2 | `infra/README.md:29` says sandbox uses its own managed KMS key | Vault has only `LocalKek`; settings require `DEV_KEK_B64` and allow it in sandbox (`vault/settings.py:36-44`; `infra/fly/vault.toml:23`) | Platform: fix README or land the KMS adapter |
-| D3 | Every `onboardkit_platform` use is written to `platform_audit_log` (`schema.sql:23-24`; data-model.md:33-34; `docker-compose.yml:203`) | `list_tenants` and `resolve_vendor_ref` (runs as the platform owner) write no platform audit entry (`routes/admin.py:58-81`; `routes/webhooks.py:63-68`) | Core/API: audit reads, or narrow the docs to "writes" |
-| D4 | Per-app secret lists in `infra/README.md:120-123` (e.g. Persona keys on vault, not on worker or api) | `build_providers()` in `VENDOR_MODE=sandbox` requires all of Persona, OpenSanctions and PayPal credentials (`factory.py:126-143`) and is called by api (`webhooks.py:104-106`), vault (`vault/app.py:68`) and worker (`worker/app.py:106`), so each process needs every vendor key; vault also needs none of Persona/PayPal | Vault/Providers: build only the providers a service uses (least privilege); then fix the README |
+| D2 | `infra/README.md:29` said sandbox uses its own managed KMS key | **README fixed 2026-11-28:** sandbox uses a random `DEV_KEK_B64`; prod needs the KMS adapter (not built) | Land the KMS adapter (G4) |
+| D3 | Every `onboardkit_platform` use is written to `platform_audit_log` (`schema.sql:23-24`; data-model.md:33-34; `docker-compose.yml:203`) | **Resolved 2026-11-28:** `list_tenants` writes `tenants.listed`; docs narrowed to "writes and admin reads are audited; `resolve_vendor_ref` is a narrow SECURITY DEFINER read returning ids only" (`schema.sql` header, data-model.md) | — |
+| D4 | Per-app secret lists in `infra/README.md:120-123` (e.g. Persona keys on vault, not on worker or api) | `build_providers()` in `VENDOR_MODE=sandbox` requires all of Persona, OpenSanctions and PayPal credentials (`factory.py:126-143`) and is called by api (`webhooks.py:104-106`), vault (`vault/app.py:68`) and worker (`worker/app.py:106`), so each process needs every vendor key; vault also needs none of Persona/PayPal | **Resolved 2026-11-28:** `build_providers(needs=...)` builds only the requested capabilities (api: Persona/PayPal webhook verification; worker: Persona inquiries, PayPal orders; vault: OpenSanctions, Middesk); README and checklist secret lists match | — |
 | D5 | ADR-0006 revision: vault forwards to "allowlisted vendor endpoints" | Allowlist is per (vendor, operation) in code (`FORWARD_OPS`); vendor base URLs are fixed constants (`factory.py:34-38`), no egress allowlist at network level | Note only; consistent in intent |
 
 ### 6.3 Open items for Balaji
 
-1. **Q1 (T-L3):** Should a T1 auto-approve require corroboration (for example a web-presence category match, or the
-   merchant explicitly picking the industry) when the industry came from the LLM and was not edited? Recommended: yes for
-   restricted-adjacent industries; it costs a few more T3 reviews.
-2. **Q2 (T-V1/G3):** Split `VAULT_INTERNAL_SECRET` into per-caller keys now (zero cost, a small change) ahead of vault mTLS?
-   Recommended: yes.
+1. **Q1 (T-L3):** Decided yes and built 2026-11-28 (`industry_uncorroborated`). Open: which industries to list
+   (today only `food_beverage`; `retail_goods` deliberately excluded to keep J1 at T1), and whether to build a
+   web-presence category-match signal as a second form of corroboration.
+2. **Q2 (T-V1/G3):** Done 2026-11-28: per-caller vault keys (`VAULT_API_SECRET`, `VAULT_WORKER_SECRET`) replace the
+   shared key. Vault mTLS remains planned.
 3. **Q3 (G4/T-V6):** Block any persistent sandbox deploy of the vault until the KMS adapter lands? Recommended: yes.
 4. **Q4 (D1):** Resolved: `decisions.inputs` is categorical-only as of 2026-11-28 (see D1).
-5. **Q5 (T-W4):** Add a per-IP budget on webhook routes (vendors retry on 429)? Recommended: yes, generous (for example
-   120/min per IP).
+5. **Q5 (T-W4):** Done 2026-11-28: per-IP webhook budget, default 120/min (`WEBHOOK_RATE_LIMIT_PER_MINUTE`).
 6. **Q6 (G7/G8):** Review ADR-0014 and ADR-0015 next; several residual Med/High rows here close only with them.
 
 Review cadence: update this file with every new external interface (standards §3) and before the Phase 4 pen-test checklist.

@@ -194,7 +194,14 @@ async def test_admin_create_and_list_tenants(
     assert body2["next_cursor"] is None
     store = deps.store
     assert isinstance(store, MemoryStore)
-    assert [e.action for e in store.state.platform_audit] == ["tenant.created"]
+    # D3: admin reads on the BYPASSRLS role are audited too, with no tenant data in details.
+    audit = store.state.platform_audit
+    assert [e.action for e in audit] == ["tenant.created", "tenants.listed", "tenants.listed"]
+    assert [e.details for e in audit[1:]] == [
+        {"count": 1, "paged": False},
+        {"count": 1, "paged": True},
+    ]
+    assert {e.actor_type for e in audit} == {"staff"}
     bad_limit = await client.get("/v1/admin/tenants", params={"limit": "500"}, headers=headers)
     assert bad_limit.status_code == 400
     bad_cursor = await client.get("/v1/admin/tenants", params={"cursor": "%%%"}, headers=headers)
@@ -231,7 +238,7 @@ def test_dev_oidc_refused_outside_dev() -> None:
     deps = make_test_deps()
     deps.settings = Settings(
         env="prod",
-        vault_internal_secret="a" * 40,  # type: ignore[arg-type]
+        vault_api_secret="a" * 40,  # type: ignore[arg-type]
         session_jwt_secret="b" * 40,  # type: ignore[arg-type]
     )
     with pytest.raises(RuntimeError, match="DevOidc"):

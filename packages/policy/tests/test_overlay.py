@@ -203,3 +203,18 @@ def test_apply_proposal_rejects_existing_pack(baseline: Bundle) -> None:
     weapons = baseline.to_document()["industries"]["weapons"]
     with pytest.raises(OverlayError, match="already exists"):
         apply_proposal(baseline, {"industries": {"weapons": weapons}}, {})
+
+
+def test_corroboration_list_removal_needs_platform_approval(baseline: Bundle) -> None:
+    """T-L3: a tenant overlay cannot silently drop the near-restricted corroboration requirement;
+    adding an industry (tightening) is fine."""
+    drop = {"policy": {"corroboration_required_industries": {"remove": ["food_beverage"]}}}
+    with pytest.raises(GuardrailError) as err:
+        apply_overlay(baseline, overlay(drop))
+    assert [v.code for v in err.value.violations] == ["corroboration_industry_removed"]
+    add = {"policy": {"corroboration_required_industries": {"add": ["travel_ticketing"]}}}
+    tightened = apply_overlay(baseline, overlay(add))
+    assert tightened.policy.corroboration_required_industries == (
+        "food_beverage",
+        "travel_ticketing",
+    )

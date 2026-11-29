@@ -1,9 +1,9 @@
 """Platform-admin tenant management (minimal for M0): GET/POST /v1/admin/tenants.
 
-Tenant registry reads/writes use the platform connection (BYPASSRLS role) and every create is
-written
-to the platform audit chain. Idempotency keys for platform commands are stored under the default
-tenant with the staff principal (the idempotency table is tenant-scoped).
+Tenant registry reads/writes use the platform connection (BYPASSRLS role); every create and every
+list is written to the platform audit chain (threat model D3). Idempotency keys for platform
+commands are stored under the default tenant with the staff principal (the idempotency table is
+tenant-scoped).
 """
 
 from __future__ import annotations
@@ -62,7 +62,7 @@ async def list_tenants(
     cursor: Annotated[str | None, Query(max_length=512)] = None,
 ) -> JSONResponse:
     deps = get_deps(request)
-    staff(request)
+    principal = staff(request)
     page_size = 20
     if limit is not None:
         if not limit.isdigit() or not 1 <= int(limit) <= 100:
@@ -71,7 +71,19 @@ async def list_tenants(
     after = decode_cursor(cursor) if cursor else None
     async with deps.store.platform() as uow:
         rows = list(await uow.list_tenants(page_size + 1, after))
-    items, more = rows[:page_size], len(rows) > page_size
+        items, more = rows[:page_size], len(rows) > page_size
+        # A cross-tenant read on the BYPASSRLS role: audited in the same transaction (D3).
+        await uow.platform_audit(
+            AuditInput(
+                "staff",
+                principal.subject,
+                "tenants.listed",
+                "tenant",
+                "*",
+                details={"count": len(items), "paged": cursor is not None},
+            ),
+            target_tenant_id=None,
+        )
     return JSONResponse(
         {
             "items": [tenant_view(r) for r in items],

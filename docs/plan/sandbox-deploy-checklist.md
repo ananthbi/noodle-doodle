@@ -55,28 +55,29 @@ Copy these connection strings. Use the pooled host for runtime roles and the dir
 
 ## 4. Secrets
 
-Generate four random values on your Mac. Each must be different:
+Generate five random values on your Mac. Each must be different:
 
 ```sh
-openssl rand -base64 48   # VAULT_INTERNAL_SECRET
+openssl rand -base64 48   # VAULT_API_SECRET     (api -> vault)
+openssl rand -base64 48   # VAULT_WORKER_SECRET  (worker -> vault)
 openssl rand -base64 48   # FETCHER_INTERNAL_SECRET
 openssl rand -base64 48   # SESSION_JWT_SECRET
 openssl rand -base64 32   # DEV_KEK_B64 (sandbox only; losing it makes all vault data unreadable)
 ```
 
-Then set them. The `VENDOR` block is the same on api, worker and vault:
-`PERSONA_API_KEY PERSONA_INQUIRY_TEMPLATE_ID PERSONA_WEBHOOK_SECRET OPENSANCTIONS_API_KEY PAYPAL_CLIENT_ID
-PAYPAL_CLIENT_SECRET PAYPAL_WEBHOOK_ID`.
+Then set them. Each app gets only the vendor keys it uses (`build_providers(needs=...)`, threat model D4):
 
 | App | Secrets |
 |---|---|
-| `$PREFIX-api` | `DATABASE_URL PLATFORM_DATABASE_URL MIGRATIONS_DATABASE_URL REDIS_URL VAULT_INTERNAL_SECRET SESSION_JWT_SECRET WEB_ORIGIN` + VENDOR |
-| `$PREFIX-worker` | `DATABASE_URL REDIS_URL VAULT_INTERNAL_SECRET FETCHER_INTERNAL_SECRET SESSION_JWT_SECRET` + VENDOR (+ `ANTHROPIC_API_KEY` only if you switch `LLM_PROVIDER` off `offline`) |
-| `$PREFIX-vault` | `VAULT_DATABASE_URL MIGRATIONS_VAULT_DATABASE_URL VAULT_INTERNAL_SECRET DEV_KEK_B64` + VENDOR |
+| `$PREFIX-api` | `DATABASE_URL PLATFORM_DATABASE_URL MIGRATIONS_DATABASE_URL REDIS_URL VAULT_API_SECRET SESSION_JWT_SECRET WEB_ORIGIN` + `PERSONA_WEBHOOK_SECRET PAYPAL_CLIENT_ID PAYPAL_CLIENT_SECRET PAYPAL_WEBHOOK_ID` (webhook verification; PayPal's is an OAuth postback) |
+| `$PREFIX-worker` | `DATABASE_URL REDIS_URL VAULT_WORKER_SECRET FETCHER_INTERNAL_SECRET SESSION_JWT_SECRET` + `PERSONA_API_KEY PERSONA_INQUIRY_TEMPLATE_ID PAYPAL_CLIENT_ID PAYPAL_CLIENT_SECRET` (inquiries, test orders) (+ `ANTHROPIC_API_KEY` only if you switch `LLM_PROVIDER` off `offline`) |
+| `$PREFIX-vault` | `VAULT_DATABASE_URL MIGRATIONS_VAULT_DATABASE_URL VAULT_API_SECRET VAULT_WORKER_SECRET DEV_KEK_B64` + `OPENSANCTIONS_API_KEY` (+ optional `MIDDESK_API_KEY`) (sanctions/KYB forward) |
 | `$PREFIX-fetcher` | `FETCHER_INTERNAL_SECRET` only |
 
-Command form: `fly secrets set -a "$PREFIX-api" NAME=value NAME2=value2 …`. The fetcher must never get
-`VAULT_INTERNAL_SECRET`, and the api never gets `FETCHER_INTERNAL_SECRET`.
+Command form: `fly secrets set -a "$PREFIX-api" NAME=value NAME2=value2 …`. Use the same `VAULT_API_SECRET` value on
+api and vault, and the same `VAULT_WORKER_SECRET` on worker and vault; the api never gets `VAULT_WORKER_SECRET` and
+the worker never gets `VAULT_API_SECRET` (threat model T-V1). The fetcher never gets a vault key, and the api never
+gets `FETCHER_INTERNAL_SECRET`. The vault never gets Persona or PayPal keys.
 
 Start without a web front end: `WEB_ORIGIN` can be `https://$PREFIX-api.fly.dev` for now. Deploying the web app
 (Cloudflare Pages or Vercel) is a later step in `deploy.yml`.

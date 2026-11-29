@@ -357,6 +357,9 @@ paths:
         - `middesk`: reserved; not called in J1.
 
         Exempt from `Idempotency-Key`: vendors do not send it, and de-duplication uses the vendor event id.
+
+        Rate limited per client address before verification (default 120/min, `WEBHOOK_RATE_LIMIT_PER_MINUTE`);
+        a 429 carries `Retry-After` and vendors retry delivery.
       x-idempotency-exempt: true
       security: []
       parameters:
@@ -391,6 +394,8 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
         '503':

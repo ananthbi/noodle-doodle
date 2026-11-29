@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 
 import pytest
 from pydantic import SecretStr, ValidationError
@@ -15,12 +16,20 @@ from onboardkit_providers import (
     assess_web_presence,
     build_providers,
 )
-from onboardkit_providers.errors import NotFinalError, VendorUnavailableError
-from onboardkit_providers.factory import UnconfiguredKyb
+from onboardkit_providers.errors import (
+    NotFinalError,
+    VendorResponseInvalidError,
+    VendorUnavailableError,
+)
+from onboardkit_providers.factory import PersonaWebhookOnlyKyc, UnconfiguredKyb
 from onboardkit_providers.mocks import MockKyb, MockKyc, MockPayments, MockSanctions
 from onboardkit_providers.models import KybSubject, ScreeningSubject
 from onboardkit_providers.settings import DEV_MOCK_WEBHOOK_SECRET
-from onboardkit_providers.signing import persona_sign, standard_webhooks_headers
+from onboardkit_providers.signing import (
+    persona_sign,
+    standard_webhooks_headers,
+    standard_webhooks_verify,
+)
 
 
 def test_in_process_mocks_selected_without_mock_url() -> None:
@@ -152,3 +161,95 @@ def test_settings_guards() -> None:
 def test_web_presence(status: int | None, text: str, blocked: str | None, expected: str) -> None:
     result = assess_web_presence(status, text, blocked)
     assert (result.check, result.status, result.provider) == ("web_presence", expected, "fetcher")
+
+
+_SANDBOX_KEYS = {
+    "persona_api_key": SecretStr("k"),
+    "persona_inquiry_template_id": "itmpl_x",
+    "persona_webhook_secret": SecretStr("s"),
+    "opensanctions_api_key": SecretStr("k"),
+    "paypal_client_id": SecretStr("id"),
+    "paypal_client_secret": SecretStr("secret"),
+    "paypal_webhook_id": "WH",
+}
+
+
+def _sandbox(*keys: str) -> ProviderSettings:
+    return ProviderSettings(
+        env="sandbox",
+        vendor_mode="sandbox",
+        **{k: _SANDBOX_KEYS[k] for k in keys},  # type: ignore[arg-type]
+    )
+
+
+async def _refused(call: object) -> None:
+    with pytest.raises(ProviderConfigError, match="not provisioned"):
+        await call  # type: ignore[misc]
+
+
+async def test_sandbox_api_needs_only_webhook_credentials() -> None:
+    """D4: the api verifies Persona/PayPal webhooks; no Persona API or sanctions key needed."""
+    s = _sandbox(
+        "persona_webhook_secret", "paypal_client_id", "paypal_client_secret", "paypal_webhook_id"
+    )
+    p = build_providers(s, needs={"kyc_webhooks", "payments_webhooks"})
+    assert isinstance(p.kyc, PersonaWebhookOnlyKyc)
+    ts = int(time.time())
+    body = b'{"data":{}}'
+    signed = {"Persona-Signature": persona_sign("s", ts, body)}
+    assert await p.kyc.verify_webhook(signed, body)
+    assert not await p.kyc.verify_webhook({"Persona-Signature": persona_sign("x", ts, body)}, body)
+    with pytest.raises(VendorResponseInvalidError):
+        p.kyc.parse_webhook(body)
+    await _refused(p.kyc.create_inquiry("c", "t"))
+    await _refused(p.kyc.get_inquiry("i"))
+    await _refused(p.kyc.get_inquiry_checks("i"))
+    await _refused(p.sanctions.screen(ScreeningSubject(entity_type="company", name="X")))
+    await _refused(p.kyb.verify(KybSubject(external_id="c", legal_name="X")))
+    await _refused(p.kyb.get_result("b"))
+    assert p.payments.name == "paypal"
+    await p.aclose()
+    with pytest.raises(ProviderConfigError, match="PAYPAL_WEBHOOK_ID"):
+        build_providers(_sandbox("persona_webhook_secret"), needs={"payments_webhooks"})
+    with pytest.raises(ProviderConfigError, match="PERSONA_WEBHOOK_SECRET"):
+        build_providers(_sandbox(), needs={"kyc_webhooks"})
+
+
+async def test_sandbox_worker_needs_only_persona_api_and_paypal_client() -> None:
+    s = _sandbox(
+        "persona_api_key", "persona_inquiry_template_id", "paypal_client_id", "paypal_client_secret"
+    )
+    p = build_providers(s, needs={"kyc", "payments"})
+    assert p.kyc.name == "persona"
+    assert not isinstance(p.kyc, PersonaWebhookOnlyKyc)
+    # No webhook secret was provisioned: nothing verifies, not even an empty-key signature.
+    ts = int(time.time())
+    assert not await p.kyc.verify_webhook({"Persona-Signature": persona_sign("", ts, b"{}")}, b"{}")
+    await _refused(p.sanctions.screen(ScreeningSubject(entity_type="company", name="X")))
+    await p.aclose()
+    with pytest.raises(ProviderConfigError, match="PERSONA_INQUIRY_TEMPLATE_ID"):
+        build_providers(_sandbox("persona_api_key"), needs={"kyc"})
+    with pytest.raises(ProviderConfigError, match="PAYPAL_CLIENT_ID"):
+        build_providers(_sandbox(), needs={"payments"})
+
+
+async def test_sandbox_vault_needs_only_sanctions_key() -> None:
+    p = build_providers(_sandbox("opensanctions_api_key"), needs={"sanctions", "kyb"})
+    assert p.sanctions.name == "opensanctions"
+    assert isinstance(p.kyb, UnconfiguredKyb)
+    await _refused(p.kyc.verify_webhook({}, b"{}"))
+    with pytest.raises(ProviderConfigError, match="not provisioned"):
+        p.kyc.parse_webhook(b"{}")
+    await _refused(p.payments.create_test_order("c", 100, "USD"))
+    await _refused(p.payments.verify_webhook({}, b"{}"))
+    with pytest.raises(ProviderConfigError, match="not provisioned"):
+        p.payments.parse_webhook(b"{}")
+    await p.aclose()
+    with pytest.raises(ProviderConfigError, match="unknown provider capabilities"):
+        build_providers(_sandbox(), needs={"telepathy"})  # type: ignore[arg-type]
+
+
+def test_empty_webhook_secret_never_verifies() -> None:
+    body = b"{}"
+    headers = standard_webhooks_headers("", "WH-1", body)
+    assert not standard_webhooks_verify("", headers, body)

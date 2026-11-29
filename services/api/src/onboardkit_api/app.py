@@ -50,7 +50,7 @@ def build_deps(settings: Settings) -> Deps:
         else create_engine(settings.effective_platform_database_url, pool_size=2)
     )
     redis = Redis.from_url(settings.redis_url, socket_timeout=2, socket_connect_timeout=2)
-    vault = HttpVaultClient(settings.vault_url, settings.secret("vault_internal_secret"))
+    vault = HttpVaultClient(settings.vault_url, settings.secret("vault_api_secret"))
     dev_oidc = DevOidc(settings.oidc_issuer, settings.oidc_audience) if settings.is_dev else None
     verify_staff = (
         dev_oidc.verify
@@ -77,6 +77,9 @@ def build_deps(settings: Settings) -> Deps:
         rate_limiter=RedisRateLimiter(redis, settings.rate_limit_per_minute, prefix="req"),
         session_rate_limiter=RedisRateLimiter(
             redis, settings.session_create_per_minute, prefix="session-create"
+        ),
+        webhook_rate_limiter=RedisRateLimiter(
+            redis, settings.webhook_rate_limit_per_minute, prefix="webhook"
         ),
         on_shutdown=[close],
     )

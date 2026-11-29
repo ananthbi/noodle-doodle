@@ -5,7 +5,9 @@ For each HTTP request:
 2. Look up its `Access` policy; a matched route without one is denied (deny by default).
 3. Verify the bearer with the route's scheme only, then `authorize()`; deny -> problem response.
 4. Rate limit per principal (anonymous: per client address, see `ratelimit.client_address`), plus a
-   tighter per-address budget for `POST /v1/sessions`; webhooks and probes are exempt.
+   tighter per-address budget for `POST /v1/sessions`. Webhooks get their own generous per-address
+   budget (threat model T-W4: a forged-request flood must not drive unbounded vendor verify
+   postbacks; vendors retry on 429). Probes are exempt.
 5. Bind the tenant context (contextvar + scope state + log context) for the downstream handler.
 """
 
@@ -36,7 +38,8 @@ from onboardkit_core.log import get_logger
 from onboardkit_core.tenancy import tenant_context
 
 log = get_logger("onboardkit_api.access")
-RATE_LIMIT_EXEMPT = frozenset({Access.PUBLIC, Access.WEBHOOK})
+#: Probes only. Webhooks are limited per address by their own budget (see `__call__`).
+RATE_LIMIT_EXEMPT = frozenset({Access.PUBLIC})
 SESSION_CREATE_ROUTE = ("POST", "/v1/sessions")
 
 
@@ -99,10 +102,13 @@ class AuthzMiddleware:
                 headers,
                 trust_fly_client_ip=self.deps.settings.trust_fly_client_ip,
             )
-            key = principal.principal_key if principal is not None else f"ip:{addr}"
-            rate = await self.deps.rate_limiter.hit(key)
-            if rate.allowed and (method, template) == SESSION_CREATE_ROUTE:
-                rate = await self.deps.session_rate_limiter.hit(f"ip:{addr}")
+            if access is Access.WEBHOOK:
+                rate = await self.deps.webhook_rate_limiter.hit(f"ip:{addr}")
+            else:
+                key = principal.principal_key if principal is not None else f"ip:{addr}"
+                rate = await self.deps.rate_limiter.hit(key)
+                if rate.allowed and (method, template) == SESSION_CREATE_ROUTE:
+                    rate = await self.deps.session_rate_limiter.hit(f"ip:{addr}")
             if not rate.allowed:
                 response = problem_response("rate_limited", headers=rate_limit_headers(rate))
                 await response(scope, receive, send_wrapper)

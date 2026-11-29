@@ -26,10 +26,10 @@ bootstrap below creates accounts, apps and secrets. Those are the only manual st
 | Data | Synthetic only | Synthetic + vendor test identities | Real merchants (after the go-live gate) |
 | LLM / vendors | `offline` / `mock` | `offline` in CI; real sandbox vendors on the persistent preview | `anthropic` / real |
 | Secrets | `.env` (gitignored; defaults are dummies) | GitHub Environment `sandbox` + Fly org `onboardkit-sandbox` | GitHub Environment `prod` (required reviewers) + Fly org `onboardkit-prod` |
-| KEK | `DEV_KEK_B64` | Own managed KMS key | Own managed KMS key |
+| KEK | `DEV_KEK_B64` (all-zero placeholder allowed) | Random `DEV_KEK_B64` (`openssl rand -base64 32`) held only by `vault`; the all-zero placeholder is refused. **No KMS adapter exists yet** | Requires a KMS adapter (ADR-0006, **not built**); the vault refuses to start in `ENV=prod` until then |
 
-Sandbox and prod share nothing: separate Fly orgs, Neon projects, Upstash DBs, R2 buckets, KMS keys, vendor
-credentials and GitHub Environment secrets.
+Sandbox and prod share nothing: separate Fly orgs, Neon projects, Upstash DBs, R2 buckets, KEKs (KMS keys once the
+adapter lands), vendor credentials and GitHub Environment secrets.
 
 ## Local stack (`make dev`)
 
@@ -117,12 +117,20 @@ Fly's current pricing at setup.
 3. **Upstash:** one Redis DB per environment (TLS `rediss://`).
 4. **Secrets** (never in git, never in fly.toml):
    ```sh
-   fly secrets set -a "$PREFIX-api"     DATABASE_URL=... MIGRATIONS_DATABASE_URL=... REDIS_URL=... VAULT_INTERNAL_SECRET=... SESSION_JWT_SECRET=... OIDC_ISSUER=... OIDC_AUDIENCE=... PAYPAL_WEBHOOK_ID=... WEB_ORIGIN=... OTEL_EXPORTER_OTLP_ENDPOINT=...
-   fly secrets set -a "$PREFIX-worker"  DATABASE_URL=... REDIS_URL=... VAULT_INTERNAL_SECRET=... FETCHER_INTERNAL_SECRET=... ANTHROPIC_API_KEY=... PAYPAL_CLIENT_ID=... PAYPAL_CLIENT_SECRET=...
-   fly secrets set -a "$PREFIX-vault"   VAULT_DATABASE_URL=... MIGRATIONS_VAULT_DATABASE_URL=... VAULT_INTERNAL_SECRET=... PERSONA_API_KEY=... OPENSANCTIONS_API_KEY=... <KMS adapter creds>
+   fly secrets set -a "$PREFIX-api"     DATABASE_URL=... MIGRATIONS_DATABASE_URL=... REDIS_URL=... VAULT_API_SECRET=... SESSION_JWT_SECRET=... OIDC_ISSUER=... OIDC_AUDIENCE=... PERSONA_WEBHOOK_SECRET=... PAYPAL_CLIENT_ID=... PAYPAL_CLIENT_SECRET=... PAYPAL_WEBHOOK_ID=... WEB_ORIGIN=... OTEL_EXPORTER_OTLP_ENDPOINT=...
+   fly secrets set -a "$PREFIX-worker"  DATABASE_URL=... REDIS_URL=... VAULT_WORKER_SECRET=... FETCHER_INTERNAL_SECRET=... SESSION_JWT_SECRET=... ANTHROPIC_API_KEY=... PERSONA_API_KEY=... PERSONA_INQUIRY_TEMPLATE_ID=... PAYPAL_CLIENT_ID=... PAYPAL_CLIENT_SECRET=...
+   fly secrets set -a "$PREFIX-vault"   VAULT_DATABASE_URL=... MIGRATIONS_VAULT_DATABASE_URL=... VAULT_API_SECRET=... VAULT_WORKER_SECRET=... DEV_KEK_B64=... OPENSANCTIONS_API_KEY=... [MIDDESK_API_KEY=...]
    fly secrets set -a "$PREFIX-fetcher" FETCHER_INTERNAL_SECRET=...
-   # Two distinct random keys (`openssl rand -base64 48` each). VAULT_INTERNAL_SECRET goes to api, worker and
-   # vault only; FETCHER_INTERNAL_SECRET to worker and fetcher only. The fetcher must never hold the vault key.
+   # Three distinct random keys (`openssl rand -base64 48` each). The vault keys are per caller (threat model T-V1):
+   # VAULT_API_SECRET goes to api and vault only, VAULT_WORKER_SECRET to worker and vault only, and the vault binds a
+   # token's `sub` to the key that verified it, so api and worker cannot impersonate each other.
+   # FETCHER_INTERNAL_SECRET goes to worker and fetcher only. The fetcher must never hold a vault key.
+   # Vendor keys follow what each app calls (build_providers `needs`, threat model D4): api verifies Persona and
+   # PayPal webhooks (PayPal verification is an OAuth postback, hence the client credentials); worker creates
+   # Persona inquiries and PayPal orders; vault forwards to OpenSanctions and (optionally) Middesk. The worker and
+   # api never get OPENSANCTIONS_API_KEY/MIDDESK_API_KEY; the vault never gets Persona or PayPal keys.
+   # SESSION_JWT_SECRET is required by every core-settings process (api and worker); it must differ from the others.
+   # DEV_KEK_B64 is a random 32-byte key (`openssl rand -base64 32`) until the KMS adapter lands (ADR-0006).
    ```
 5. **GitHub** (repo settings; record each change in the PR that needs it):
    - Environments `sandbox` and `prod`, each with secret `FLY_API_TOKEN` (`fly tokens create org --expiry 720h`)

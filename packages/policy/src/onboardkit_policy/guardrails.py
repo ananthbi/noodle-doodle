@@ -107,6 +107,14 @@ def _policy(b: GlobalPolicy, c: GlobalPolicy, out: Out) -> None:
         c.force_review_signals,
         out,
     )
+    # T-L3: dropping an industry from the corroboration list re-enables AI-only auto-approval.
+    _removed(
+        "corroboration_industry_removed",
+        f"{p}.corroboration_required_industries",
+        b.corroboration_required_industries,
+        c.corroboration_required_industries,
+        out,
+    )
     _lowered(
         "low_confidence_threshold_lowered",
         f"{p}.industry_low_confidence_below",

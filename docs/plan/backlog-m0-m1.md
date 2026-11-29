@@ -53,7 +53,7 @@ write a note in `docs/plan/coordination.md`. Don't silently diverge.
 - Logs: structlog JSON with an **allowlist** of fields. Never log message text, profile free text, tokens' plaintext
   or vendor payloads.
 - Env vars: `ENV` (local|test|sandbox|prod), `DATABASE_URL`, `VAULT_DATABASE_URL`, `REDIS_URL`, `VAULT_URL`,
-  `FETCHER_URL`, `VAULT_INTERNAL_SECRET` / `FETCHER_INTERNAL_SECRET` (per-target HMAC keys for internal service tokens; the fetcher never holds the vault key), `SESSION_JWT_SECRET`, `OIDC_ISSUER`,
+  `FETCHER_URL`, `VAULT_API_SECRET` / `VAULT_WORKER_SECRET` / `FETCHER_INTERNAL_SECRET` (HMAC keys for internal service tokens: one per caller at the vault, one for the fetcher; the fetcher never holds a vault key), `SESSION_JWT_SECRET`, `OIDC_ISSUER`,
   `OIDC_AUDIENCE`, `LLM_PROVIDER` (offline|anthropic, default offline), `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`
   (default `claude-haiku-5-5`), `VENDOR_MODE` (mock|sandbox), `MOCK_VENDOR_URL`, `PERSONA_API_KEY`,
   `OPENSANCTIONS_API_KEY`, `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, `PAYPAL_WEBHOOK_ID`, `DEV_KEK_B64`,
@@ -61,7 +61,7 @@ write a note in `docs/plan/coordination.md`. Don't silently diverge.
 - Ports (compose): web 3000 · api 8000 · vault 8100 · fetcher 8200 · worker health 8300 · mock vendors 8900 ·
   postgres 5432 (DBs `onboardkit`, `onboardkit_vault`) · redis 6379.
 - Internal calls (`api`/`worker` → `vault`/`fetcher`) carry `Authorization: Bearer <internal token>`, a short-lived
-  HS256 JWT signed with the target service's key (`VAULT_INTERNAL_SECRET` or `FETCHER_INTERNAL_SECRET`), with claims `sub` = calling service and `aud` = target service.
+  HS256 JWT with claims `sub` = calling service and `aud` = target service, signed with the caller's vault key (`VAULT_API_SECRET` or `VAULT_WORKER_SECRET`; the vault requires `sub` to match the key) or with `FETCHER_INTERNAL_SECRET`.
   This is the M1 stand-in for workload identity. App-level mTLS at the vault boundary is a later hardening task
   (ADR-0003).
 

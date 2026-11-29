@@ -1,8 +1,9 @@
 """Fetcher settings. The fetcher holds no secrets except its own internal-token key (ADR-0003).
 
 FETCHER_INTERNAL_SECRET verifies `aud=fetcher` tokens and is shared only with the worker. It is
-deliberately distinct from VAULT_INTERNAL_SECRET: this service parses untrusted web content, so it
-must never hold a key that can mint tokens another service accepts.
+deliberately distinct from the vault keys (VAULT_API_SECRET, VAULT_WORKER_SECRET): this service
+parses untrusted web content, so it must never hold a key that can mint tokens another service
+accepts.
 """
 
 from __future__ import annotations

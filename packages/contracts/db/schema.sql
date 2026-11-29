@@ -21,7 +21,10 @@
 --   onboardkit_owner     owns objects, runs migrations. Not used at runtime.
 --   onboardkit_app       runtime role for api/worker. NOBYPASSRLS.
 --   onboardkit_platform  platform-admin operations (tenant CRUD, cross-tenant webhook resolution
---                        functions). BYPASSRLS; every use is written to platform_audit_log.
+--                        functions). BYPASSRLS. Every platform-admin write and admin read (tenant
+--                        create, tenant list) is written to platform_audit_log. The webhook lookup
+--                        resolve_vendor_ref runs as this role (SECURITY DEFINER) without an audit row:
+--                        it is a narrow read returning ids only, and the receipt it leads to is recorded.
 --   onboardkit_vault_app runtime role for the vault service (vault DB only). NOBYPASSRLS.
 -- =====================================================================================================
 
@@ -246,6 +249,8 @@ CREATE TABLE webhook_receipts (
 -- Cross-tenant lookup used by the webhook handler BEFORE a tenant context exists: maps a vendor
 -- reference (PayPal order id, Persona inquiry id) to its (tenant_id, case_id). SECURITY DEFINER with a
 -- pinned search_path; returns ids only. Executable by onboardkit_app; owned by onboardkit_platform.
+-- Not written to platform_audit_log (a narrow ids-only read on the hot webhook path); the resulting
+-- webhook_receipts row records each verified use.
 CREATE FUNCTION resolve_vendor_ref(p_provider text, p_ref text)
 RETURNS TABLE (tenant_id text, case_id text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$

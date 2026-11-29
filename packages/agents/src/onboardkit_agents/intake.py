@@ -42,6 +42,11 @@ LOW_CONFIDENCE_SIGNAL = "industry_low_confidence"
 HIGH_VOLUME_SIGNAL = "high_volume_new_merchant"
 #: Prototype behaviour: > 50,000/month in major units for a non-enterprise merchant raises a signal.
 HIGH_VOLUME_MINOR = 5_000_000
+#: Model/heuristic confidence is capped below 1.0. Exactly 1.0 means the merchant picked the
+#: industry themselves (set by the worker on confirm), which the policy engine treats as
+#: corroboration for near-restricted industries (threat model T-L3). A model, possibly steered by
+#: injected page text, must not be able to claim it.
+AI_MAX_INDUSTRY_CONFIDENCE = 0.99
 
 SYSTEM_PROMPT = """You extract structured business profiles for a payments onboarding service.
 
@@ -172,6 +177,7 @@ class IntakeAgent:
         industry, conf = x.industry_id, x.industry_confidence
         if industry not in self._k.industries or industry == UNKNOWN_INDUSTRY:
             industry, conf = UNKNOWN_INDUSTRY, 0.0
+        conf = min(conf, AI_MAX_INDUSTRY_CONFIDENCE)
         mentioned = {u.lower().rstrip("/") for u in find_urls(original_text)}
         web_url = x.web_url if x.web_url and x.web_url.lower().rstrip("/") in mentioned else None
         if web_url is None and mentioned:

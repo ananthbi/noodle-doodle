@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from onboardkit_core.constants import TOPIC_KYC_UPDATED, TOPIC_PAYMENT_COMPLETED
+from onboardkit_providers.factory import Capability
 from onboardkit_providers.protocols import KycProvider, PaymentsProvider
 
 
@@ -99,11 +100,16 @@ class KycWebhookSource:
         )
 
 
+API_PROVIDER_NEEDS: frozenset[Capability] = frozenset({"kyc_webhooks", "payments_webhooks"})
+
+
 def build_webhook_sources() -> dict[str, WebhookSource]:
-    """Webhook sources from `onboardkit_providers.factory.build_providers()` (reads its own env)."""
+    """Webhook sources from `onboardkit_providers.factory.build_providers()` (reads its own env).
+    The api only verifies and parses webhooks, so only those capabilities (and credentials) are
+    built (least privilege, threat model D4)."""
     from onboardkit_providers.factory import build_providers
 
-    providers = build_providers()
+    providers = build_providers(needs=API_PROVIDER_NEEDS)
     mock_refs = providers.mode == "mock"
     return {
         "paypal": PaymentsWebhookSource(providers.payments, "paypal", mock_refs=mock_refs),

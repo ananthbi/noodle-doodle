@@ -309,7 +309,11 @@ async def test_steps_are_idempotent_when_re_executed(world: Any) -> None:
     assert o1.order_id is not None
     wrong_amount = await steps.mark_live(CASE, o1.order_id, d1.tier, 1, "USD")
     wrong_currency = await steps.mark_live(CASE, o1.order_id, d1.tier, 100, "CAD")
+    no_amount = await steps.mark_live(CASE, o1.order_id, d1.tier, None, "USD")
+    no_currency = await steps.mark_live(CASE, o1.order_id, d1.tier, 100, None)
+    neither = await steps.mark_live(CASE, o1.order_id, d1.tier)
     assert (wrong_amount.applied, wrong_currency.applied) == (False, False)
+    assert (no_amount.applied, no_currency.applied, neither.applied) == (False, False, False)
     assert "case.live" not in store.event_types(CASE)
     l1 = await steps.mark_live(CASE, o1.order_id, d1.tier, 100, "USD")
     l2 = await steps.mark_live(CASE, o1.order_id, d1.tier)

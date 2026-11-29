@@ -196,3 +196,27 @@ async def test_state_or_province_sets_country(
     agent, _ = _agent(knowledge)
     result = await agent.run(text, [], ctx=CTX)
     assert result.draft.country == country
+
+
+class _OverconfidentProvider:
+    """A model (or one steered by injected text) claiming certainty about the industry."""
+
+    name = "overconfident"
+
+    async def structured(self, system, messages, schema, max_tokens, *, ctx, input_schema=None):  # type: ignore[no-untyped-def]
+        return schema.model_validate(
+            {"industry_id": "food_beverage", "industry_confidence": 1.0, "country": "US"}
+        )
+
+
+async def test_model_confidence_is_capped_below_merchant_choice(
+    knowledge: IntakeKnowledge,
+) -> None:
+    """T-L3: confidence 1.0 is reserved for an industry the merchant picked themselves, which the
+    policy engine accepts as corroboration; a model must never be able to produce it."""
+    from onboardkit_agents.intake import AI_MAX_INDUSTRY_CONFIDENCE
+
+    agent = IntakeAgent(_OverconfidentProvider(), knowledge)
+    result = await agent.run("We sell juice and wellness gummies.", [], ctx=CTX)
+    assert result.draft.industry_id == "food_beverage"
+    assert result.draft.industry_confidence == AI_MAX_INDUSTRY_CONFIDENCE < 1.0

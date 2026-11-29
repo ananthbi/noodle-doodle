@@ -6,11 +6,23 @@
 * `mock` without `MOCK_VENDOR_URL` (unit tests): in-process deterministic mocks, no network.
 * `sandbox`: real vendor sandboxes; missing keys fail at startup (Middesk is optional: without
   a key, KYB calls fail closed with `vendor_unavailable`).
+
+Least privilege (threat model D4): each service passes the capabilities it uses (`needs`), and in
+`sandbox` mode only those are built, so each process needs only its own vendor credentials:
+
+* api: `kyc_webhooks`, `payments_webhooks` (verify and parse Persona/PayPal webhooks)
+* worker: `kyc`, `payments` (create/read Persona inquiries, create PayPal test orders)
+* vault: `sanctions`, `kyb` (detokenize-and-forward to OpenSanctions/Middesk)
+
+A capability that was not requested is a stub that raises `ProviderConfigError` when used.
+Mock modes need no real credentials and always build everything.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
+from typing import Literal, NoReturn, get_args
 
 import httpx
 
@@ -19,10 +31,18 @@ from onboardkit_providers.errors import VendorUnavailableError
 from onboardkit_providers.http import VendorHttpClient
 from onboardkit_providers.middesk import MiddeskKyb
 from onboardkit_providers.mocks import MockKyb, MockKyc, MockPayments, MockSanctions
-from onboardkit_providers.models import KybRef, KybSubject
+from onboardkit_providers.models import (
+    InquiryRef,
+    KybRef,
+    KybSubject,
+    KycWebhookEvent,
+    PaymentArtifact,
+    PaymentWebhookEvent,
+    ScreeningSubject,
+)
 from onboardkit_providers.opensanctions import OpenSanctionsScreening
 from onboardkit_providers.paypal import PayPalPayments
-from onboardkit_providers.persona import PersonaKyc, persona_headers
+from onboardkit_providers.persona import PersonaKyc, parse_persona_webhook, persona_headers
 from onboardkit_providers.protocols import (
     KybProvider,
     KycProvider,
@@ -30,6 +50,11 @@ from onboardkit_providers.protocols import (
     SanctionsProvider,
 )
 from onboardkit_providers.settings import ProviderSettings
+from onboardkit_providers.signing import persona_verify
+from onboardkit_providers.telemetry import webhook_verifications
+
+Capability = Literal["kyc", "kyc_webhooks", "sanctions", "kyb", "payments", "payments_webhooks"]
+ALL_CAPABILITIES: frozenset[Capability] = frozenset(get_args(Capability))
 
 PERSONA_API = "https://api.withpersona.com"
 PERSONA_HOSTED = "https://inquiry.withpersona.com"
@@ -50,6 +75,80 @@ class UnconfiguredKyb:
 
     async def get_result(self, business_id: str) -> CheckResult:
         raise VendorUnavailableError(self.name, "get_business", "MIDDESK_API_KEY not set")
+
+
+def _not_provisioned(vendor: str, capability: str) -> NoReturn:
+    raise ProviderConfigError(
+        f"{vendor} {capability} is not provisioned in this service (build_providers needs=...)"
+    )
+
+
+class _UnprovisionedKyc:
+    """KYC stub for a service that neither calls Persona nor verifies its webhooks."""
+
+    name = "persona"
+
+    async def create_inquiry(self, case_id: str, tenant_id: str) -> InquiryRef:
+        _not_provisioned(self.name, "kyc")
+
+    async def get_inquiry(self, inquiry_id: str) -> CheckResult:
+        _not_provisioned(self.name, "kyc")
+
+    async def get_inquiry_checks(self, inquiry_id: str) -> list[CheckResult]:
+        _not_provisioned(self.name, "kyc")
+
+    async def verify_webhook(self, headers: Mapping[str, str], body: bytes) -> bool:
+        _not_provisioned(self.name, "kyc_webhooks")
+
+    def parse_webhook(self, body: bytes) -> KycWebhookEvent:
+        _not_provisioned(self.name, "kyc_webhooks")
+
+
+class PersonaWebhookOnlyKyc(_UnprovisionedKyc):
+    """Persona webhook verification without the Persona API key (the api's only KYC need)."""
+
+    def __init__(self, webhook_secret: str) -> None:
+        self._webhook_secret = webhook_secret
+
+    async def verify_webhook(self, headers: Mapping[str, str], body: bytes) -> bool:
+        ok = persona_verify(self._webhook_secret, headers, body)
+        webhook_verifications.add(1, {"vendor": self.name, "valid": ok})
+        return ok
+
+    def parse_webhook(self, body: bytes) -> KycWebhookEvent:
+        return parse_persona_webhook(body)
+
+
+class _UnprovisionedSanctions:
+    name = "opensanctions"
+
+    async def screen(self, subject: ScreeningSubject) -> CheckResult:
+        _not_provisioned(self.name, "sanctions")
+
+
+class _UnprovisionedKyb:
+    name = "middesk"
+
+    async def verify(self, subject: KybSubject) -> KybRef:
+        _not_provisioned(self.name, "kyb")
+
+    async def get_result(self, business_id: str) -> CheckResult:
+        _not_provisioned(self.name, "kyb")
+
+
+class _UnprovisionedPayments:
+    name = "paypal"
+
+    async def create_test_order(
+        self, case_id: str, amount_minor: int, currency: str
+    ) -> PaymentArtifact:
+        _not_provisioned(self.name, "payments")
+
+    async def verify_webhook(self, headers: Mapping[str, str], body: bytes) -> bool:
+        _not_provisioned(self.name, "payments_webhooks")
+
+    def parse_webhook(self, body: bytes) -> PaymentWebhookEvent:
+        _not_provisioned(self.name, "payments_webhooks")
 
 
 @dataclass
@@ -80,8 +179,14 @@ def build_providers(
     settings: ProviderSettings | None = None,
     *,
     transport: httpx.AsyncBaseTransport | None = None,
+    needs: Collection[Capability] = ALL_CAPABILITIES,
 ) -> Providers:
+    """Build providers. In `sandbox` mode only the capabilities in `needs` are built, and only
+    their credentials are required (least privilege, threat model D4)."""
     s = settings or ProviderSettings()
+    unknown = set(needs) - ALL_CAPABILITIES
+    if unknown:
+        raise ProviderConfigError(f"unknown provider capabilities: {sorted(unknown)}")
     timeout = httpx.Timeout(s.vendor_timeout_s, connect=min(2.0, s.vendor_timeout_s))
 
     def client(vendor: str, base: str, headers: dict[str, str] | None = None) -> VendorHttpClient:
@@ -123,45 +228,79 @@ def build_providers(
             [persona_c, os_c, mid_c, pp_c],
         )
 
-    persona_key = _secret(s.persona_api_key, "PERSONA_API_KEY")
-    if not s.persona_inquiry_template_id:
-        raise ProviderConfigError("PERSONA_INQUIRY_TEMPLATE_ID is required for VENDOR_MODE=sandbox")
-    if not s.paypal_webhook_id:
-        raise ProviderConfigError("PAYPAL_WEBHOOK_ID is required for VENDOR_MODE=sandbox")
-    persona_c = client(
-        "persona", PERSONA_API, {**persona_headers(), "Authorization": f"Bearer {persona_key}"}
-    )
-    os_key = _secret(s.opensanctions_api_key, "OPENSANCTIONS_API_KEY")
-    os_c = client("opensanctions", OPENSANCTIONS_API, {"Authorization": f"ApiKey {os_key}"})
-    pp_c = client("paypal", PAYPAL_SANDBOX_API)
-    payments = PayPalPayments(
-        pp_c,
-        client_id=_secret(s.paypal_client_id, "PAYPAL_CLIENT_ID"),
-        client_secret=_secret(s.paypal_client_secret, "PAYPAL_CLIENT_SECRET"),
-        webhook_scheme="paypal",
-        webhook_id=s.paypal_webhook_id,
-    )
-    pp_c.set_auth_headers(payments.auth_headers)
-    clients = [persona_c, os_c, pp_c]
-    kyb: KybProvider = UnconfiguredKyb()
-    if s.middesk_api_key is not None and s.middesk_api_key.get_secret_value():
-        mid_c = client(
-            "middesk",
-            MIDDESK_SANDBOX_API,
-            {"Authorization": f"Bearer {s.middesk_api_key.get_secret_value()}"},
+    return _build_sandbox(s, frozenset(needs), client)
+
+
+def _build_sandbox(
+    s: ProviderSettings,
+    needs: frozenset[Capability],
+    client: Callable[[str, str, dict[str, str] | None], VendorHttpClient],
+) -> Providers:
+    clients: list[VendorHttpClient] = []
+
+    kyc: KycProvider = _UnprovisionedKyc()
+    persona_key = template_id = hook_secret = ""
+    if "kyc" in needs:
+        persona_key = _secret(s.persona_api_key, "PERSONA_API_KEY")
+        template_id = s.persona_inquiry_template_id
+        if not template_id:
+            raise ProviderConfigError(
+                "PERSONA_INQUIRY_TEMPLATE_ID is required for VENDOR_MODE=sandbox"
+            )
+    if "kyc_webhooks" in needs:
+        hook_secret = _secret(s.persona_webhook_secret, "PERSONA_WEBHOOK_SECRET")
+        kyc = PersonaWebhookOnlyKyc(hook_secret)
+    if persona_key:
+        persona_c = client(
+            "persona", PERSONA_API, {**persona_headers(), "Authorization": f"Bearer {persona_key}"}
         )
-        clients.append(mid_c)
-        kyb = MiddeskKyb(mid_c)
-    return Providers(
-        "sandbox",
-        PersonaKyc(
+        clients.append(persona_c)
+        # Without `kyc_webhooks` the secret is empty and verify_webhook always returns False.
+        kyc = PersonaKyc(
             persona_c,
-            template_id=s.persona_inquiry_template_id,
+            template_id=template_id,
             hosted_base_url=PERSONA_HOSTED,
-            webhook_secret=_secret(s.persona_webhook_secret, "PERSONA_WEBHOOK_SECRET"),
-        ),
-        OpenSanctionsScreening(os_c),
-        kyb,
-        payments,
-        clients,
-    )
+            webhook_secret=hook_secret,
+        )
+
+    sanctions: SanctionsProvider = _UnprovisionedSanctions()
+    if "sanctions" in needs:
+        os_key = _secret(s.opensanctions_api_key, "OPENSANCTIONS_API_KEY")
+        os_c = client("opensanctions", OPENSANCTIONS_API, {"Authorization": f"ApiKey {os_key}"})
+        clients.append(os_c)
+        sanctions = OpenSanctionsScreening(os_c)
+
+    kyb: KybProvider = _UnprovisionedKyb()
+    if "kyb" in needs:
+        kyb = UnconfiguredKyb()
+        if s.middesk_api_key is not None and s.middesk_api_key.get_secret_value():
+            mid_c = client(
+                "middesk",
+                MIDDESK_SANDBOX_API,
+                {"Authorization": f"Bearer {s.middesk_api_key.get_secret_value()}"},
+            )
+            clients.append(mid_c)
+            kyb = MiddeskKyb(mid_c)
+
+    payments: PaymentsProvider = _UnprovisionedPayments()
+    if needs & {"payments", "payments_webhooks"}:
+        # PayPal webhook verification is an OAuth-authenticated postback, so both need the
+        # client credentials; only webhook verification needs the webhook id.
+        webhook_id = ""
+        if "payments_webhooks" in needs:
+            if not s.paypal_webhook_id:
+                raise ProviderConfigError("PAYPAL_WEBHOOK_ID is required for VENDOR_MODE=sandbox")
+            webhook_id = s.paypal_webhook_id
+        pp_c = client("paypal", PAYPAL_SANDBOX_API, None)
+        clients.append(pp_c)
+        paypal = PayPalPayments(
+            pp_c,
+            client_id=_secret(s.paypal_client_id, "PAYPAL_CLIENT_ID"),
+            client_secret=_secret(s.paypal_client_secret, "PAYPAL_CLIENT_SECRET"),
+            webhook_scheme="paypal",
+            webhook_id=webhook_id,
+        )
+        pp_c.set_auth_headers(paypal.auth_headers)
+        payments = paypal
+
+    return Providers("sandbox", kyc, sanctions, kyb, payments, clients)

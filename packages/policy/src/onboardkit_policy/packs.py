@@ -130,6 +130,9 @@ class GlobalPolicy(Frozen):
     signal_weights: dict[Code, RiskPoints]
     force_review_signals: tuple[Code, ...]
     industry_low_confidence_below: Score
+    #: Industries adjacent to restricted ones: an AI-proposed, merchant-confirmed-unedited
+    #: classification into one of these needs corroboration before any approval (threat T-L3).
+    corroboration_required_industries: tuple[PackId, ...] = ()
     sanctions: SanctionsPolicy
     tier2_conditions: tuple[Condition, ...]
     post_review_conditions: tuple[Condition, ...]

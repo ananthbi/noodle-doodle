@@ -31,6 +31,8 @@ class Deps:
     rate_limiter: RateLimiter = field(default_factory=NoopRateLimiter)
     #: Tighter per-address budget for anonymous `POST /v1/sessions` (creates rows + a workflow).
     session_rate_limiter: RateLimiter = field(default_factory=NoopRateLimiter)
+    #: Generous per-address budget for `/v1/webhooks/*`, checked before signature verification.
+    webhook_rate_limiter: RateLimiter = field(default_factory=NoopRateLimiter)
     #: Resolves the tenant for anonymous sessions from the request host (M1: always ten_default).
     anonymous_tenant: Callable[[Request], str] | None = None
     on_shutdown: list[Callable[[], Awaitable[None]]] = field(default_factory=list)

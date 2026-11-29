@@ -58,7 +58,7 @@ to 5 min and resets on activity.
 ## Configuration
 
 Shared: `onboardkit_core.settings` (`DATABASE_URL`, `REDIS_URL`, `VAULT_URL`, `FETCHER_URL`,
-`VAULT_INTERNAL_SECRET`, `FETCHER_INTERNAL_SECRET`, `VENDOR_MODE`, ...). Agents: `LLM_PROVIDER`, `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`.
+`VAULT_WORKER_SECRET`, `FETCHER_INTERNAL_SECRET`, `VENDOR_MODE`, ...). Agents: `LLM_PROVIDER`, `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`.
 Worker-only, all optional:
 
 | Var | Default | Meaning |

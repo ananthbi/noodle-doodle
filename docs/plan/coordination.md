@@ -560,6 +560,10 @@ Still open for owners: the claim magic link is logged in local/test (stub, by de
   worker) and `FETCHER_INTERNAL_SECRET` (fetcher, worker). The fetcher never holds the vault key. Compose, CI,
   `.env.example`, `infra/README.md` (`fly secrets set`) and the fly tomls are updated. **Existing Fly apps need the
   new secrets set before the next deploy.**
+- 2026-11-28 (threat model T-V1/Q2): `VAULT_INTERNAL_SECRET` is replaced by per-caller keys `VAULT_API_SECRET`
+  (api, vault) and `VAULT_WORKER_SECRET` (worker, vault). The vault derives the caller from the key that verified
+  the token and rejects a `sub` that names another caller (403 `caller_key_mismatch`). **Existing Fly apps need
+  both new secrets set (and `VAULT_INTERNAL_SECRET` unset) before the next deploy.**
 - `ENV` is now required in core, vault and fetcher settings (no `local` default). ENV=local|test is refused when
   `FLY_APP_NAME` is set. The fly tomls default `ENV = "prod"`; deploy.yml still overrides it per environment.
 - `POST /v1/sessions` releases the session token at most once per Idempotency-Key. A replay after that returns

@@ -14,7 +14,13 @@ from onboardkit_providers.errors import (
     VendorTimeoutError,
     VendorUnavailableError,
 )
-from onboardkit_providers.factory import ProviderConfigError, Providers, build_providers
+from onboardkit_providers.factory import (
+    ALL_CAPABILITIES,
+    Capability,
+    ProviderConfigError,
+    Providers,
+    build_providers,
+)
 from onboardkit_providers.models import (
     InquiryRef,
     KybRef,
@@ -34,6 +40,8 @@ from onboardkit_providers.settings import ProviderSettings
 from onboardkit_providers.web_presence import assess_web_presence
 
 __all__ = [
+    "ALL_CAPABILITIES",
+    "Capability",
     "CircuitOpenError",
     "InquiryRef",
     "KybProvider",

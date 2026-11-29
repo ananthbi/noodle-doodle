@@ -104,7 +104,8 @@ def _settings(**kw: object) -> VaultSettings:
     base: dict[str, object] = {
         "env": "test",
         "vault_database_url": "sqlite+aiosqlite:///:memory:",
-        "vault_internal_secret": SecretStr("x" * 32),
+        "vault_api_secret": SecretStr("a" * 32),
+        "vault_worker_secret": SecretStr("w" * 32),
         "dev_kek_b64": SecretStr(base64.b64encode(bytes(32)).decode()),
     }
     base.update(kw)
@@ -125,5 +126,15 @@ def test_settings_guards() -> None:
         _settings(dev_kek_b64=SecretStr(base64.b64encode(b"short").decode()))
     with pytest.raises(ValidationError, match="base64"):
         _settings(dev_kek_b64=SecretStr("***"))
-    with pytest.raises(ValidationError, match="32 characters"):
-        _settings(vault_internal_secret=SecretStr("short"))
+    with pytest.raises(ValidationError, match="VAULT_API_SECRET must be at least 32 characters"):
+        _settings(vault_api_secret=SecretStr("short"))
+    with pytest.raises(ValidationError, match="VAULT_WORKER_SECRET must be at least 32"):
+        _settings(vault_worker_secret=SecretStr("short"))
+    with pytest.raises(ValidationError, match="not allowed on Fly"):
+        _settings(fly_app_name="onboardkit-sandbox-vault")
+    with pytest.raises(ValidationError, match="must differ"):
+        _settings(vault_worker_secret=SecretStr("a" * 32))
+    dev_api = SecretStr("dev-vault-api-secret-change-me-000000000000")
+    assert _settings(vault_api_secret=dev_api).caller_keys()["api"] == dev_api.get_secret_value()
+    with pytest.raises(ValidationError, match="dev default"):
+        _settings(env="sandbox", dev_kek_b64=real, vault_api_secret=dev_api)

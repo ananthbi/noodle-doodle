@@ -104,6 +104,10 @@ def _dup_integration(doc: Doc) -> None:
         (_drop("segments/enterprise"), "no segment pack"),
         (_dup_country, "appears in regions"),
         (_set("regions/na/prohibited_industries", ["nope"]), "unknown industries"),
+        (
+            _set("policy/corroboration_required_industries", ["nope"]),
+            "corroboration_required_industries: unknown industries",
+        ),
         (_set("regions/na/countries/CA/restricted_industries", ["nope"]), "unknown industries"),
         (_set("policy/thresholds/auto_approve_max", -1), "greater than or equal"),
     ],

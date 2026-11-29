@@ -23,6 +23,7 @@ env:
   # covered by services/api/tests/test_ratelimit.py; here they would only measure the limiter.
   SESSION_CREATE_PER_MINUTE: "1000"
   RATE_LIMIT_PER_MINUTE: "100000"
+  WEBHOOK_RATE_LIMIT_PER_MINUTE: "100000"
 
 jobs:
   journeys:

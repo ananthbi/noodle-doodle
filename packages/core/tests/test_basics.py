@@ -60,35 +60,53 @@ def test_settings_dev_defaults_and_prod_guard() -> None:
     assert (
         dbos.effective_dbos_system_database_url == "postgresql://u:pw@db:5432/onboardkit_dbos_sys"
     )
-    with pytest.raises(ValueError, match=r"SESSION_JWT_SECRET|VAULT_INTERNAL_SECRET"):
+    with pytest.raises(ValueError, match="SESSION_JWT_SECRET"):
         Settings(env="prod")
-    with pytest.raises(ValueError, match="dev default"):
-        Settings(
-            env="sandbox",
-            vault_internal_secret="dev-vault-internal-secret-change-me-00000000",  # type: ignore[arg-type]
-            session_jwt_secret="x" * 40,  # type: ignore[arg-type]
-        )
+    for dev_default in (
+        {"vault_api_secret": "dev-vault-api-secret-change-me-000000000000"},
+        {"vault_worker_secret": "dev-vault-worker-secret-change-me-0000000000"},
+    ):
+        with pytest.raises(ValueError, match="dev default"):
+            Settings(env="sandbox", session_jwt_secret="x" * 40, **dev_default)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="VAULT_WORKER_SECRET must be set"):
+        Settings(env="sandbox", session_jwt_secret="x" * 40, vault_worker_secret="short")  # type: ignore[arg-type]
     ok = Settings(
         env="prod",
-        vault_internal_secret="a" * 40,  # type: ignore[arg-type]
+        vault_api_secret="a" * 40,  # type: ignore[arg-type]
         session_jwt_secret="b" * 40,  # type: ignore[arg-type]
     )
     assert "a" * 40 not in repr(ok)
-    # The api holds no fetcher key; asking for it fails fast rather than falling back.
+    assert ok.secret("vault_api_secret") == "a" * 40
+    # The api holds neither the worker's vault key nor a fetcher key; asking fails fast.
     with pytest.raises(RuntimeError, match="FETCHER_INTERNAL_SECRET"):
         ok.secret("fetcher_internal_secret")
+    with pytest.raises(RuntimeError, match="VAULT_WORKER_SECRET"):
+        ok.secret("vault_worker_secret")
 
 
 def test_settings_internal_keys_must_be_distinct() -> None:
     with pytest.raises(ValueError, match="must differ"):
         Settings(
             env="prod",
-            vault_internal_secret="a" * 40,  # type: ignore[arg-type]
+            vault_api_secret="a" * 40,  # type: ignore[arg-type]
             fetcher_internal_secret="a" * 40,  # type: ignore[arg-type]
             session_jwt_secret="b" * 40,  # type: ignore[arg-type]
         )
+    with pytest.raises(ValueError, match="must differ"):
+        Settings(
+            env="prod",
+            vault_api_secret="a" * 40,  # type: ignore[arg-type]
+            vault_worker_secret="a" * 40,  # type: ignore[arg-type]
+            session_jwt_secret="b" * 40,  # type: ignore[arg-type]
+        )
     dev = Settings(env="test")
-    assert dev.secret("vault_internal_secret") != dev.secret("fetcher_internal_secret")
+    dev_keys = {
+        dev.secret("vault_api_secret"),
+        dev.secret("vault_worker_secret"),
+        dev.secret("fetcher_internal_secret"),
+        dev.secret("session_jwt_secret"),
+    }
+    assert len(dev_keys) == 4
 
 
 def test_settings_env_is_required_and_dev_refused_on_fly(monkeypatch: pytest.MonkeyPatch) -> None:

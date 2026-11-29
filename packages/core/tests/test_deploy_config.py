@@ -19,22 +19,43 @@ def _compose_env(service: str) -> dict[str, Any]:
     return env
 
 
+VAULT_KEYS = {"VAULT_API_SECRET", "VAULT_WORKER_SECRET"}
+
+
 def test_fetcher_never_receives_the_vault_key() -> None:
     fetcher = _compose_env("fetcher")
     assert "FETCHER_INTERNAL_SECRET" in fetcher
-    assert "VAULT_INTERNAL_SECRET" not in fetcher
+    assert not VAULT_KEYS & set(fetcher)
     assert "INTERNAL_SERVICE_SECRET" not in fetcher
     vault = _compose_env("vault")
-    assert "VAULT_INTERNAL_SECRET" in vault
+    assert set(vault) >= VAULT_KEYS
+    assert vault["VAULT_API_SECRET"] != vault["VAULT_WORKER_SECRET"]
     assert "FETCHER_INTERNAL_SECRET" not in vault
-    api = _compose_env("api")
-    assert "FETCHER_INTERNAL_SECRET" not in api
-    worker = _compose_env("worker")
-    assert {"VAULT_INTERNAL_SECRET", "FETCHER_INTERNAL_SECRET"} <= set(worker)
-    assert worker["VAULT_INTERNAL_SECRET"] != worker["FETCHER_INTERNAL_SECRET"]
     readme = (ROOT / "infra" / "README.md").read_text()
     fetcher_line = next(ln for ln in readme.splitlines() if '"$PREFIX-fetcher" ' in ln)
-    assert "VAULT_INTERNAL_SECRET" not in fetcher_line
+    assert not any(k in fetcher_line for k in VAULT_KEYS)
+
+
+def test_api_and_worker_each_hold_only_their_own_vault_key() -> None:
+    """Threat model T-V1: per-caller vault keys, so neither can mint a token as the other."""
+    api, worker, vault = _compose_env("api"), _compose_env("worker"), _compose_env("vault")
+    assert "FETCHER_INTERNAL_SECRET" not in api
+    assert "VAULT_WORKER_SECRET" not in api
+    assert api["VAULT_API_SECRET"] == vault["VAULT_API_SECRET"]
+    assert "VAULT_API_SECRET" not in worker
+    assert {"VAULT_WORKER_SECRET", "FETCHER_INTERNAL_SECRET"} <= set(worker)
+    assert worker["VAULT_WORKER_SECRET"] == vault["VAULT_WORKER_SECRET"]
+    assert worker["VAULT_WORKER_SECRET"] != worker["FETCHER_INTERNAL_SECRET"]
+    readme = (ROOT / "infra" / "README.md").read_text()
+    line = {
+        app: next(ln for ln in readme.splitlines() if f'"$PREFIX-{app}" ' in ln)
+        for app in ("api", "worker", "vault")
+    }
+    assert "VAULT_API_SECRET" in line["api"]
+    assert "VAULT_WORKER_SECRET" not in line["api"]
+    assert "VAULT_WORKER_SECRET" in line["worker"]
+    assert "VAULT_API_SECRET" not in line["worker"]
+    assert all(k in line["vault"] for k in VAULT_KEYS)
 
 
 @pytest.mark.parametrize("app", ["api", "worker", "vault", "fetcher"])

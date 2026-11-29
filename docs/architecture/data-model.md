@@ -31,11 +31,14 @@ only link between the two.
 - Children reference parents through composite `(tenant_id, id)` foreign keys, so a row can't point at another
   tenant's parent even through a bug in the app layer.
 - `tenants` itself has a self-only policy (`id = app.tenant_id`). Creating and listing tenants uses
-  `onboardkit_platform` (BYPASSRLS), and every such action is written to `platform_audit_log`.
+  `onboardkit_platform` (BYPASSRLS). Platform-admin writes and admin reads are written to `platform_audit_log`
+  (`tenant.created`, `tenants.listed`).
 - Webhooks arrive with no tenant context. `resolve_vendor_ref(provider, ref)` is a `SECURITY DEFINER` function
   owned by the platform role. It maps a vendor reference (PayPal order id, Persona inquiry id) to
   `(tenant_id, case_id)` and returns ids only. The handler then sets the context and continues as a normal
-  tenant-scoped transaction.
+  tenant-scoped transaction. This lookup is the one platform-role use not written to `platform_audit_log`: it is
+  a narrow `SECURITY DEFINER` read returning ids only, reachable only after the webhook signature is verified,
+  and each verified use leaves a `webhook_receipts` row.
 - DBOS system tables aren't tenant-scoped. To keep them free of PII and free text, **workflow inputs, step
   outputs and `send` payloads carry ids, codes and numbers only** (e.g. `message_id`, never message text).
 

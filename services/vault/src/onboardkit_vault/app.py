@@ -13,7 +13,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
-from onboardkit_providers import Providers, build_providers
+from onboardkit_providers import Capability, Providers, build_providers
 from onboardkit_vault.auth import InternalAuthError, verify_internal_token
 from onboardkit_vault.crypto import LocalKek
 from onboardkit_vault.db import make_engine
@@ -38,6 +38,7 @@ from onboardkit_vault.settings import VaultSettings
 
 log = structlog.get_logger("onboardkit_vault")
 ALLOWED_CALLERS = frozenset({"api", "worker"})
+VAULT_PROVIDER_NEEDS: frozenset[Capability] = frozenset({"sanctions", "kyb"})
 NO_STORE = {"Cache-Control": "no-store"}
 T = TypeVar("T")
 
@@ -65,7 +66,8 @@ def create_app(
     cfg = settings or VaultSettings()
     configure_logging()
     engine = make_engine(cfg.vault_database_url)
-    owned_providers = providers or build_providers()
+    # Least privilege (threat model D4): the vault only forwards to sanctions and KYB vendors.
+    owned_providers = providers or build_providers(needs=VAULT_PROVIDER_NEEDS)
     svc = service or VaultService(
         engine,
         LocalKek(cfg.dev_kek()),
@@ -96,10 +98,12 @@ def create_app(
     async def _vault(_: Request, exc: VaultError) -> JSONResponse:
         return _problem(exc.status, exc.code, "Vault request refused")
 
+    caller_keys = cfg.caller_keys()
+
     def caller_of(authorization: str | None) -> str:
         return verify_internal_token(
             authorization,
-            secret=cfg.vault_internal_secret.get_secret_value(),
+            keys=caller_keys,
             audience="vault",
             allowed_callers=ALLOWED_CALLERS,
         )

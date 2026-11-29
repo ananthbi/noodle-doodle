@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import os
 from importlib.metadata import version
+from typing import TYPE_CHECKING
 
 from dbos import DBOS, DBOSConfig
 from sqlalchemy.engine import make_url
@@ -29,7 +30,12 @@ from onboardkit_worker.runtime import DbosRuntime
 from onboardkit_worker.steps import Deps, OnboardingSteps
 from onboardkit_worker.workflow import run_onboarding
 
+if TYPE_CHECKING:
+    from onboardkit_providers.factory import Capability
+
 #: Max concurrent onboarding workflows per worker process (DBOS queue worker_concurrency).
+#: Vendor capabilities the worker calls directly (threat model D4); see `amain`.
+WORKER_PROVIDER_NEEDS: frozenset[Capability] = frozenset({"kyc", "payments"})
 WORKER_CONCURRENCY = int(os.environ.get("WORKER_CONCURRENCY", "20"))
 _deps: Deps | None = None
 
@@ -98,12 +104,15 @@ async def amain() -> None:  # pragma: no cover - process wiring, exercised by co
     cfg = WorkerConfig.from_env()
     configure_logging("worker", settings.env)
     setup_telemetry("worker", settings.env, settings.otel_exporter_otlp_endpoint)
-    # Per-target keys (fail fast if either is missing): the fetcher never holds the vault key.
+    # Per-target keys (fail fast if either is missing): the fetcher never holds a vault key, and
+    # the worker's vault key is its own (the api's differs, threat model T-V1).
     fetcher_secret = settings.secret("fetcher_internal_secret")
-    vault_secret = settings.secret("vault_internal_secret")
+    vault_secret = settings.secret("vault_worker_secret")
     engine = create_engine(settings.database_url, pool_size=settings.db_pool_size)
     redis = aioredis.from_url(settings.redis_url)
-    providers = build_providers()
+    # Least privilege (threat model D4): the worker calls Persona (inquiries) and PayPal (orders)
+    # directly; sanctions/KYB go through the vault forward and webhooks arrive at the api.
+    providers = build_providers(needs=WORKER_PROVIDER_NEEDS)
     configure(
         Deps(
             store=SqlCaseStore(create_sessionmaker(engine), RedisPublisher(redis)),
