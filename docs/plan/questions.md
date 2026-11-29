@@ -26,6 +26,8 @@ All prices and timings below are **estimates to verify at setup** and to validat
 | D9 | **Order of work: M2 risk journeys first, then a hosted Fly sandbox** (2026-11-29) | ADR-0007, docs/plan/sandbox-deploy-checklist.md |
 | D10 | ADRs 0001–0003 extended to M2 unchanged except: corroboration for AI-classified industries near a restricted one (`food_beverage` today), and one vault key per caller (2026-11-29) | ADR-0001, 0002, 0003; threat model T-L3, T-V1 |
 | D11 | Threat-model Q2 (per-caller vault keys) and Q5 (webhook rate limit, 120/min per IP): yes, built 2026-11-29 | docs/security/threat-model.md |
+| D12 | ADR-0015 accepted for M2 as written; ADRs 0004–0013 and 0016 extended to M2 unchanged (2026-11-29) | docs/adr/README.md |
+| D13 | Threat-model Q3: **KMS adapter before any hosted sandbox holds vendor test data**; a throwaway mock-only demo may skip it (2026-11-29) | ADR-0006, infra/README.md, docs/plan/sandbox-deploy-checklist.md |
 
 ---
 

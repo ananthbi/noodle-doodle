@@ -1,6 +1,6 @@
 # ADR-0015: LLM safety and evaluation
 
-- **Status:** Proposed · **Date proposed:** 2026-11-26 · **Revised:** 2026-11-26 · **Related:** ADR-0001; standards §3 (LLM and agent security)
+- **Status:** Accepted (scope: M2) · **Date decided:** 2026-11-29 · **Date proposed:** 2026-11-26 · **Revised:** 2026-11-26 · **Related:** ADR-0001; standards §3 (LLM and agent security)
 
 ## Context
 Agents read attacker-controlled content and talk to the public. OWASP now publishes a Top 10 for LLM Applications and
@@ -33,3 +33,8 @@ None blocking.
 - 2026-11-26: Consistency only; recommendation unchanged.
 
 ## Decision (filled on acceptance)
+
+## Decision (filled on acceptance)
+Accepted for M2 by Balaji on 2026-11-29 as written: golden set ≥ 100, red-team ≥ 50, summary-faithfulness set; gates 0 false
+auto-approvals, ≥ 90% industry accuracy, 100% injection neutralization, ≥ 95% faithfulness. CI uses the offline provider plus
+recorded real-model outputs; real-model runs are on demand under the spend cap.

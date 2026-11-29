@@ -1,6 +1,6 @@
 # ADR-0013: CI/CD and software supply chain
 
-- **Status:** Accepted (scope: M0–M1) · **Date decided:** 2026-11-26 · **Date proposed:** 2026-11-26 · **Revised:** 2026-11-26 · **Related:** standards §2, §3 (A03, A08)
+- **Status:** Accepted (scope: M0–M2) · **Date decided:** 2026-11-26 · **Date proposed:** 2026-11-26 · **Revised:** 2026-11-26 · **Related:** standards §2, §3 (A03, A08)
 
 ## Context
 Fully automated pipeline with automated tests, separate sandbox and prod, and supply-chain integrity (OWASP A03:2025).
@@ -34,3 +34,4 @@ SLO burn during canary. Nightly: full ZAP scan, dependency audit, drift detectio
 
 ## Decision (filled on acceptance)
 Accepted for milestones M0–M1 by Balaji on 2026-11-26, with the recommendation and revisions above, including the defaults in docs/plan/questions.md. Edits Balaji has mentioned but not yet sent may revise this through a superseding ADR.
+Extended to M2 unchanged by Balaji on 2026-11-29.

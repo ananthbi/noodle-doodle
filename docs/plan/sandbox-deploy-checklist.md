@@ -4,6 +4,9 @@ Status: 2026-11-28. Everything below is a one-time setup for the **sandbox** env
 is needed for CI: `ci`, `images` and `e2e` already prove M1 on every push. Do this only when you want a live URL.
 Prod comes later and needs a KMS adapter that isn't built yet (the vault refuses `DEV_KEK_B64` in `ENV=prod`).
 
+**On hold (decisions D9, D13, 2026-11-29):** this deploy comes after M2, and a hosted sandbox that keeps vendor test
+data waits for a KMS adapter (not built yet). A throwaway demo on the mock vendors may skip KMS.
+
 The full reference is `infra/README.md` → "One-time bootstrap". This page is the short, ordered version.
 Prices are estimates; check them at setup. Expected cost: about $5/month (api + vault always on).
 

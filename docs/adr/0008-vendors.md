@@ -1,6 +1,6 @@
 # ADR-0008: Verification, payment and LLM vendors
 
-- **Status:** Accepted (scope: M0–M1) · **Date decided:** 2026-11-26 · **Date proposed:** 2026-11-26 · **Revised:** 2026-11-26 · **Related:** PRD §7; FR-2.x, FR-5.x
+- **Status:** Accepted (scope: M0–M2) · **Date decided:** 2026-11-26 · **Date proposed:** 2026-11-26 · **Revised:** 2026-11-26 · **Related:** PRD §7; FR-2.x, FR-5.x
 
 ## Context
 The build must use real KYC/KYB/sanctions vendors (sandbox first), plus a payments sandbox and an LLM. Access models
@@ -39,3 +39,4 @@ Every vendor sits behind a provider interface with a contract-tested mock, so th
 
 ## Decision (filled on acceptance)
 Accepted for milestones M0–M1 by Balaji on 2026-11-26, with the recommendation and revisions above, including the defaults in docs/plan/questions.md. Edits Balaji has mentioned but not yet sent may revise this through a superseding ADR.
+Extended to M2 unchanged by Balaji on 2026-11-29.

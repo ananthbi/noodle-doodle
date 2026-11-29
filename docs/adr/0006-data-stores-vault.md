@@ -1,6 +1,6 @@
 # ADR-0006: Data stores and PII vault
 
-- **Status:** Accepted (scope: M0–M1) · **Date decided:** 2026-11-26 · **Date proposed:** 2026-11-26 · **Revised:** 2026-11-26 · **Related:** standards §4, §6; FR-1.5, FR-9.x
+- **Status:** Accepted (scope: M0–M2) · **Date decided:** 2026-11-26 · **Date proposed:** 2026-11-26 · **Revised:** 2026-11-26 · **Related:** standards §4, §6; FR-1.5, FR-9.x
 
 ## Context
 We store cases, decisions, audit, packs, experiments, and highly sensitive PII (tax IDs, ID documents, selfies via
@@ -46,3 +46,4 @@ referenced by vendor ID, not copied, unless policy requires.
 
 ## Decision (filled on acceptance)
 Accepted for milestones M0–M1 by Balaji on 2026-11-26, with the recommendation and revisions above, including the defaults in docs/plan/questions.md. Edits Balaji has mentioned but not yet sent may revise this through a superseding ADR.
+Extended to M2 unchanged by Balaji on 2026-11-29.

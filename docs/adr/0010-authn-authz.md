@@ -1,6 +1,6 @@
 # ADR-0010: Authentication and authorization
 
-- **Status:** Accepted (scope: M0–M1) · **Date decided:** 2026-11-26 · **Date proposed:** 2026-11-26 · **Revised:** 2026-11-26 · **Related:** standards §3 (A01, A07), §5
+- **Status:** Accepted (scope: M0–M2) · **Date decided:** 2026-11-26 · **Date proposed:** 2026-11-26 · **Revised:** 2026-11-26 · **Related:** standards §3 (A01, A07), §5
 
 ## Context
 Three principal types: merchants (public, low-friction), staff (analysts, policy owners, approvers), and services.
@@ -36,3 +36,4 @@ generated test matrix (every endpoint × role × ownership).
 
 ## Decision (filled on acceptance)
 Accepted for milestones M0–M1 by Balaji on 2026-11-26, with the recommendation and revisions above, including the defaults in docs/plan/questions.md. Edits Balaji has mentioned but not yet sent may revise this through a superseding ADR.
+Extended to M2 unchanged by Balaji on 2026-11-29.

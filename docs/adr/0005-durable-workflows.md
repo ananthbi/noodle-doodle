@@ -1,6 +1,6 @@
 # ADR-0005: Durable workflow engine
 
-- **Status:** Accepted (scope: M0–M1) · **Date decided:** 2026-11-26 · **Date proposed:** 2026-11-26 · **Revised:** 2026-11-26 (⚠ recommendation changed, see change log)
+- **Status:** Accepted (scope: M0–M2) · **Date decided:** 2026-11-26 · **Date proposed:** 2026-11-26 · **Revised:** 2026-11-26 (⚠ recommendation changed, see change log)
 - **Deciders:** Balaji (product owner); Claude Code (author)
 - **Related:** FR-2.3, FR-6.x, FR-7.2; PRD §8 durability; ADR-0003, ADR-0006, ADR-0007, ADR-0011; decision D1
 
@@ -55,3 +55,4 @@ tables are queryable from the reviewer console, which recovers most of Temporal'
 
 ## Decision (filled on acceptance)
 Accepted for milestones M0–M1 by Balaji on 2026-11-26, with the recommendation and revisions above, including the defaults in docs/plan/questions.md. Edits Balaji has mentioned but not yet sent may revise this through a superseding ADR.
+Extended to M2 unchanged by Balaji on 2026-11-29.

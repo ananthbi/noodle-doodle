@@ -193,6 +193,9 @@ export interface paths {
          *     - `middesk`: reserved; not called in J1.
          *
          *     Exempt from `Idempotency-Key`: vendors do not send it, and de-duplication uses the vendor event id.
+         *
+         *     Rate limited per client address before verification (default 120/min, `WEBHOOK_RATE_LIMIT_PER_MINUTE`);
+         *     a 429 carries `Retry-After` and vendors retry delivery.
          */
         post: operations["receiveVendorWebhook"];
         delete?: never;
@@ -1218,6 +1221,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             413: components["responses"]["PayloadTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
+            429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalError"];
             503: components["responses"]["ServiceUnavailable"];
         };

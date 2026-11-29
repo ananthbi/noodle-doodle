@@ -1,6 +1,6 @@
 # ADR-0016: Multi-tenancy model
 
-- **Status:** Accepted (scope: M0–M1) · **Date decided:** 2026-11-26 · **Date proposed:** 2026-11-26
+- **Status:** Accepted (scope: M0–M2) · **Date decided:** 2026-11-26 · **Date proposed:** 2026-11-26
 - **Deciders:** Balaji (product owner); Claude Code (author)
 - **Related:** PRD §5.10 (FR-10.1–10.5); ADR-0002, ADR-0003, ADR-0006, ADR-0010, ADR-0012, ADR-0014; decisions D1, D3, D4
 
@@ -54,3 +54,4 @@ no raw PII outside the vault; tenant offboarding must be provable.
 
 ## Decision (filled on acceptance)
 Accepted for milestones M0–M1 by Balaji on 2026-11-26, with the recommendation and revisions above, including the defaults in docs/plan/questions.md. Edits Balaji has mentioned but not yet sent may revise this through a superseding ADR.
+Extended to M2 unchanged by Balaji on 2026-11-29.

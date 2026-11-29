@@ -1,6 +1,6 @@
 # ADR-0011: Latency budget and async agent architecture
 
-- **Status:** Accepted (scope: M0–M1) · **Date decided:** 2026-11-26 · **Date proposed:** 2026-11-26 · **Revised:** 2026-11-26 · **Related:** PRD §8; standards §8
+- **Status:** Accepted (scope: M0–M2) · **Date decided:** 2026-11-26 · **Date proposed:** 2026-11-26 · **Revised:** 2026-11-26 · **Related:** PRD §8; standards §8
 
 ## Context
 Requirement: API responses < 500 ms. LLM calls typically take 1–10 s and vendor checks seconds to hours, so a literal
@@ -39,3 +39,4 @@ sized accordingly, prompt caching, and offline fallback under provider throttlin
 
 ## Decision (filled on acceptance)
 Accepted for milestones M0–M1 by Balaji on 2026-11-26, with the recommendation and revisions above, including the defaults in docs/plan/questions.md. Edits Balaji has mentioned but not yet sent may revise this through a superseding ADR.
+Extended to M2 unchanged by Balaji on 2026-11-29.

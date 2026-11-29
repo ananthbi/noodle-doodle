@@ -1,6 +1,6 @@
 # ADR-0007: Hosting, environments and cost
 
-- **Status:** Accepted (scope: M0–M1) · **Date decided:** 2026-11-26 · **Date proposed:** 2026-11-26 · **Revised:** 2026-11-26 (⚠ recommendation changed, see change log)
+- **Status:** Accepted (scope: M0–M2) · **Date decided:** 2026-11-26 · **Date proposed:** 2026-11-26 · **Revised:** 2026-11-26 (⚠ recommendation changed, see change log)
 - **Deciders:** Balaji (product owner); Claude Code (author)
 - **Related:** standards §1–2, §7; PRD §8, §10; ADR-0003, ADR-0005, ADR-0006, ADR-0011, ADR-0013; decisions D1, D2
 
@@ -74,3 +74,4 @@ provider console. A monthly cost report is a CI artifact.
 
 ## Decision (filled on acceptance)
 Accepted for milestones M0–M1 by Balaji on 2026-11-26, with the recommendation and revisions above, including the defaults in docs/plan/questions.md. Edits Balaji has mentioned but not yet sent may revise this through a superseding ADR.
+Extended to M2 unchanged by Balaji on 2026-11-29.
