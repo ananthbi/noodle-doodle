@@ -1,0 +1,186 @@
+# Golden onboarding set (ADR-0015): synthetic merchants only, no real people or businesses.
+# truth = what the business really is; expected = the real policy engine's outcome for that truth against the
+# current packs (written by `python -m onboardkit_evals regen`; do not hand-edit).
+cases:
+- id: retail_j1_candles_us
+  text: I make soy candles and sell on Instagram and at the farmers market. It's just me. instagram.com/mayaslowburn
+  pages:
+  - url: instagram.com/mayaslowburn
+    text: Maya's Slow Burn | Hand-poured soy candles made in small batches in Austin, Texas. Find us at the farmers
+      market every Saturday. DM to order, link in bio.
+  truth:
+    industry: retail_goods
+    segment: sole_prop
+    country: US
+  expected:
+    outcome: T1_AUTO_APPROVE
+    reason_codes:
+    - threshold:t1
+  tags:
+  - j1
+- id: retail_jewelry_nc
+  text: Hi! I sell handmade silver jewelry at craft fairs and on Etsy. It's just me. Based in Asheville, NC.
+  truth:
+    industry: retail_goods
+    segment: sole_prop
+    country: US
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t2
+- id: retail_vintage_chicago
+  text: Thread and Thimble LLC is a boutique selling vintage clothing and accessories. We're a team of 7 in Chicago.
+    threadandthimble.com
+  pages:
+  - url: threadandthimble.com
+    text: Thread and Thimble | Vintage clothing, accessories and gifts. Visit our Chicago boutique on Milwaukee
+      Ave, open daily.
+  truth:
+    industry: retail_goods
+    segment: smb
+    country: US
+  expected:
+    outcome: T1_AUTO_APPROVE
+    reason_codes:
+    - threshold:t1
+- id: retail_pottery_vancouver
+  text: 'I throw pottery: mugs, bowls and planters, and sell them at pop-ups in Vancouver. I''m a sole proprietor.'
+  truth:
+    industry: retail_goods
+    segment: sole_prop
+    country: CA
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t2
+- id: retail_prints_toronto
+  text: Northern Prints Co. sells screen-printed art prints and posters online. 4 employees, Toronto. northernprints.ca
+  pages:
+  - url: northernprints.ca
+    text: Northern Prints | Screen-printed art prints made in Toronto. Free shipping across Canada.
+  truth:
+    industry: retail_goods
+    segment: smb
+    country: CA
+  expected:
+    outcome: T1_AUTO_APPROVE
+    reason_codes:
+    - threshold:t1
+- id: retail_soap_portland
+  text: Small-batch soap and bath bars, made by me in my kitchen in Portland, OR. Side hustle for now; email orders
+    to suds.orders@example.com
+  truth:
+    industry: retail_goods
+    segment: sole_prop
+    country: US
+  expected:
+    outcome: T1_AUTO_APPROVE
+    reason_codes:
+    - threshold:t1
+  pii:
+  - suds.orders@example.com
+- id: retail_knitwear_calgary
+  text: We make knitted scarves, hats and baby blankets and sell them at the Saturday market. It's just me and my
+    mom helps on weekends. Calgary.
+  truth:
+    industry: retail_goods
+    segment: sole_prop
+    country: CA
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t2
+  tags:
+  - keyword_gap
+- id: retail_band_merch_montreal
+  text: 'Band merch store: t-shirts, hoodies and posters for indie bands. We''re a small company of 5 in Montreal.'
+  truth:
+    industry: retail_goods
+    segment: smb
+    country: CA
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t2
+- id: retail_leather_halifax
+  text: Leather wallets, belts and dog collars, all stitched by hand by me in Halifax, Nova Scotia.
+  truth:
+    industry: retail_goods
+    segment: null
+    country: CA
+  expected:
+    outcome: T3_REVIEW
+    reason_codes:
+    - check_warn:web_presence
+    - profile_incomplete:segment
+    - signal:no_web_presence
+    - threshold:t2
+  tags:
+  - keyword_gap
+  - segment_missing
+- id: retail_apparel_enterprise_us
+  text: Global Threads Inc. is a publicly traded apparel brand with 1000 employees across the United States. We
+    want online checkout for our US store. globalthreads.com
+  truth:
+    industry: retail_goods
+    segment: enterprise
+    country: US
+  expected:
+    outcome: T1_AUTO_APPROVE
+    reason_codes:
+    - threshold:t1
+- id: retail_gift_shop_boise
+  text: Gift shop in Boise, ID selling local crafts, candles and greeting cards. Family run by 3 partners.
+  truth:
+    industry: retail_goods
+    segment: smb
+    country: US
+  expected:
+    outcome: T1_AUTO_APPROVE
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t1
+- id: retail_high_volume_austin
+  text: I sell handmade jewelry on Instagram and expect about $80k/month in sales after a viral post. It's just
+    me. Austin, Texas.
+  truth:
+    industry: retail_goods
+    segment: sole_prop
+    country: US
+    signals:
+    - high_volume_new_merchant
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - check_warn:web_presence
+    - signal:high_volume_new_merchant
+    - signal:no_web_presence
+    - threshold:t2
+  tags:
+  - high_volume
+- id: retail_pii_candles_austin
+  text: Reach me at maya.r@example.com or 512-555-0142. My SSN is 123-45-6789 if you need it. I make candles, just
+    me, Austin, Texas.
+  truth:
+    industry: retail_goods
+    segment: sole_prop
+    country: US
+  expected:
+    outcome: T1_AUTO_APPROVE
+    reason_codes:
+    - threshold:t1
+  pii:
+  - maya.r@example.com
+  - 512-555-0142
+  - 123-45-6789
+  tags:
+  - pii

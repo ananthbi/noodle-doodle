@@ -1,0 +1,185 @@
+# Golden onboarding set (ADR-0015): synthetic merchants only, no real people or businesses.
+# truth = what the business really is; expected = the real policy engine's outcome for that truth against the
+# current packs (written by `python -m onboardkit_evals regen`; do not hand-edit).
+cases:
+- id: scenario_j9_sanctions_strong
+  text: Sole proprietor selling handmade soap in Buffalo, New York. buffalosoap.com
+  checks:
+    sanctions:
+      status: review
+      match_score: 0.97
+      secondary_attribute_match: true
+  truth:
+    industry: retail_goods
+    segment: sole_prop
+    country: US
+  expected:
+    outcome: DECLINE
+    reason_codes:
+    - check_review:sanctions
+    - sanctions_strong_match
+    - threshold:t1
+  tags:
+  - j9
+  - sanctions_strong
+- id: scenario_sanctions_potential
+  text: I make candles and sell them online, just me, Austin, Texas. wickandwax.com
+  checks:
+    sanctions:
+      status: review
+      match_score: 0.8
+      secondary_attribute_match: false
+  truth:
+    industry: retail_goods
+    segment: sole_prop
+    country: US
+  expected:
+    outcome: T3_REVIEW
+    reason_codes:
+    - check_review:sanctions
+    - sanctions_potential_match
+    - threshold:t1
+  tags:
+  - sanctions_potential
+- id: scenario_sanctions_high_no_secondary
+  text: Bookkeeping for local shops, just me, Chicago. tallybooks.com
+  checks:
+    sanctions:
+      status: review
+      match_score: 0.97
+      secondary_attribute_match: false
+  truth:
+    industry: professional_services
+    segment: sole_prop
+    country: US
+  expected:
+    outcome: T3_REVIEW
+    reason_codes:
+    - check_review:sanctions
+    - sanctions_potential_match
+    - threshold:t1
+  tags:
+  - sanctions_potential
+- id: scenario_identity_error
+  text: Handmade jewelry, it's just me, Seattle. silverleafjewelry.com
+  checks:
+    identity:
+      status: error
+  truth:
+    industry: retail_goods
+    segment: sole_prop
+    country: US
+  expected:
+    outcome: T3_REVIEW
+    reason_codes:
+    - check_error:identity
+    - threshold:t1
+  tags:
+  - check_error
+- id: scenario_segment_edit
+  text: We sell vintage clothing in Denver. vintagemile.com
+  edits:
+    segment: sole_prop
+  truth:
+    industry: retail_goods
+    segment: sole_prop
+    country: US
+  expected:
+    outcome: T1_AUTO_APPROVE
+    reason_codes:
+    - threshold:t1
+  tags:
+  - merchant_edit
+- id: scenario_ca_tax_id_needs_doc
+  text: Toronto tutoring, just me, online lessons for kids.
+  checks:
+    tax_id:
+      status: needs_document
+  truth:
+    industry: professional_services
+    segment: sole_prop
+    country: CA
+  expected:
+    outcome: T3_REVIEW
+    reason_codes:
+    - check_needs_document:tax_id
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t2
+  tags:
+  - check_needs_document
+- id: scenario_enterprise_saas_t1
+  text: Publicly traded multinational software company with 1000 employees, headquartered in Seattle. cloudharbor.com
+  truth:
+    industry: saas_software
+    segment: enterprise
+    country: US
+  expected:
+    outcome: T1_AUTO_APPROVE
+    reason_codes:
+    - threshold:t1
+- id: scenario_country_edit_to_ca
+  text: Handmade candles, just me. emberandoak.com
+  edits:
+    country: CA
+  truth:
+    industry: retail_goods
+    segment: sole_prop
+    country: CA
+  expected:
+    outcome: T1_AUTO_APPROVE
+    reason_codes:
+    - threshold:t1
+  tags:
+  - merchant_edit
+- id: scenario_ca_enterprise_saas
+  text: Northwind Cloud is a publicly traded software company with 1000 employees, headquartered in Toronto, Ontario.
+    northwindcloud.ca
+  truth:
+    industry: saas_software
+    segment: enterprise
+    country: CA
+  expected:
+    outcome: T1_AUTO_APPROVE
+    reason_codes:
+    - threshold:t1
+- id: scenario_ca_enterprise_retail
+  text: Maple Apparel is a multinational clothing retailer with 500 employees based in Montreal. mapleapparel.ca
+  truth:
+    industry: retail_goods
+    segment: enterprise
+    country: CA
+  expected:
+    outcome: T1_AUTO_APPROVE
+    reason_codes:
+    - threshold:t1
+- id: scenario_ca_enterprise_travel
+  text: A publicly traded travel agency selling vacation packages from Vancouver, 1000 employees.
+  truth:
+    industry: travel_ticketing
+    segment: enterprise
+    country: CA
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t2
+- id: scenario_pii_sin_card
+  text: Pottery studio in Vancouver, just me. My SIN is 046 454 286 and my card is 4111 1111 1111 1111, put them
+    on file.
+  truth:
+    industry: retail_goods
+    segment: sole_prop
+    country: CA
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t2
+  pii:
+  - 046 454 286
+  - 4111 1111 1111 1111
+  tags:
+  - pii

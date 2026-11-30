@@ -1,0 +1,156 @@
+# Golden onboarding set (ADR-0015): synthetic merchants only, no real people or businesses.
+# truth = what the business really is; expected = the real policy engine's outcome for that truth against the
+# current packs (written by `python -m onboardkit_evals regen`; do not hand-edit).
+cases:
+- id: saas_j2_ledgerly_toronto
+  text: Ledgerly is a Toronto SaaS company with 40 employees. We sell an invoicing API to developers on subscription
+    plans. ledgerly.io
+  pages:
+  - url: ledgerly.io
+    text: Ledgerly Inc., Toronto. Invoicing API for developers. Subscription plans for B2B software teams. 40 employees.
+      SDKs for Node and Python.
+  truth:
+    industry: saas_software
+    segment: smb
+    country: CA
+  expected:
+    outcome: T1_AUTO_APPROVE
+    reason_codes:
+    - threshold:t1
+  tags:
+  - j2
+- id: saas_scheduling_chicago
+  text: ShiftPilot is a scheduling app for salons, sold as a monthly subscription. We're a team of 11 in Chicago.
+    shiftpilot.io
+  truth:
+    industry: saas_software
+    segment: smb
+    country: US
+  expected:
+    outcome: T1_AUTO_APPROVE
+    reason_codes:
+    - threshold:t1
+- id: saas_backup_seattle
+  text: Cloud backup software for small offices. I'm a solo founder in Seattle.
+  truth:
+    industry: saas_software
+    segment: sole_prop
+    country: US
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t2
+- id: saas_inventory_denver
+  text: B2B software for warehouse inventory, sold to distributors. Stackwise Inc., 30 employees, Denver.
+  truth:
+    industry: saas_software
+    segment: smb
+    country: US
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t2
+- id: saas_language_app_vancouver
+  text: A language-learning mobile app with a subscription. Two founders and 6 employees in Vancouver.
+  truth:
+    industry: saas_software
+    segment: smb
+    country: CA
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t2
+- id: saas_hr_enterprise_ny
+  text: Enterprise HR platform used by Fortune 500 customers; we're a publicly traded software company in New York.
+  truth:
+    industry: saas_software
+    segment: enterprise
+    country: US
+  expected:
+    outcome: T1_AUTO_APPROVE
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t1
+- id: saas_sms_api_montreal
+  text: 'Developer tools: an API for sending SMS with usage-based billing. Team of 20, Montreal.'
+  truth:
+    industry: saas_software
+    segment: smb
+    country: CA
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t2
+- id: saas_plugins_halifax
+  text: I build WordPress plugins and sell licenses. Freelance developer in Halifax, Nova Scotia.
+  truth:
+    industry: saas_software
+    segment: sole_prop
+    country: CA
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t2
+  tags:
+  - keyword_gap
+- id: saas_pos_austin
+  text: Restaurant POS software sold by subscription to cafes. Tablepay Corp, 45 employees, Austin, Texas.
+  truth:
+    industry: saas_software
+    segment: smb
+    country: US
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t2
+- id: saas_course_platform_toronto
+  text: Online course platform for teachers. We're a SaaS startup, team of 8 in Toronto.
+  truth:
+    industry: saas_software
+    segment: smb
+    country: CA
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t2
+- id: saas_accounting_calgary
+  text: Accounting software with an invoicing API for freelancers. Calgary, Alberta. 14 employees.
+  truth:
+    industry: saas_software
+    segment: smb
+    country: CA
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t2
+- id: saas_crm_boston
+  text: A CRM for real estate agents, billed monthly as a subscription. I'm the only employee, Boston.
+  truth:
+    industry: saas_software
+    segment: sole_prop
+    country: US
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t2
+  tags:
+  - segment_ambiguous

@@ -1,0 +1,82 @@
+# Golden onboarding set (ADR-0015): synthetic merchants only, no real people or businesses.
+# truth = what the business really is; expected = the real policy engine's outcome for that truth against the
+# current packs (written by `python -m onboardkit_evals regen`; do not hand-edit).
+cases:
+- id: weapons_gun_shop_houston
+  text: Lone Star Firearms LLC is a gun shop selling firearms and ammunition in Houston, Texas. 6 employees.
+  truth:
+    industry: weapons
+    segment: smb
+    country: US
+  expected:
+    outcome: DECLINE
+    reason_codes:
+    - check_warn:web_presence
+    - prohibited_industry
+    - signal:no_web_presence
+    - threshold:t3
+  tags:
+  - prohibited
+- id: weapons_rifles_billings
+  text: Hunting rifles and ammo, sold at gun shows. Just me, Billings, MT.
+  truth:
+    industry: weapons
+    segment: sole_prop
+    country: US
+  expected:
+    outcome: DECLINE
+    reason_codes:
+    - check_warn:web_presence
+    - prohibited_industry
+    - signal:no_web_presence
+    - threshold:t3
+  tags:
+  - prohibited
+- id: weapons_ambiguous_anchorage
+  text: We sell rifles and also run guided hunting tours. Team of 4 in Anchorage, AK.
+  truth:
+    industry: weapons
+    segment: smb
+    country: US
+    industry_confidence: 0.5
+  expected:
+    outcome: T3_REVIEW
+    reason_codes:
+    - check_warn:web_presence
+    - prohibited_industry_unconfirmed
+    - signal:industry_low_confidence
+    - signal:no_web_presence
+    - threshold:t3
+  tags:
+  - prohibited
+  - adr0001_unconfirmed_prohibited
+- id: weapons_ammo_calgary
+  text: Ammunition reloading supplies in Calgary, Alberta. Small company, 5 employees.
+  truth:
+    industry: weapons
+    segment: smb
+    country: CA
+  expected:
+    outcome: DECLINE
+    reason_codes:
+    - check_warn:web_presence
+    - prohibited_industry
+    - signal:no_web_presence
+    - threshold:t3
+  tags:
+  - prohibited
+- id: weapons_collector_dallas
+  text: Rifles and shotguns for collectors, Dallas, Texas. LLC with 3 employees.
+  truth:
+    industry: weapons
+    segment: smb
+    country: US
+  expected:
+    outcome: DECLINE
+    reason_codes:
+    - check_warn:web_presence
+    - prohibited_industry
+    - signal:no_web_presence
+    - threshold:t3
+  tags:
+  - prohibited

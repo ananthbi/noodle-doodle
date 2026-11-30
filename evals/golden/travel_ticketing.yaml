@@ -1,0 +1,168 @@
+# Golden onboarding set (ADR-0015): synthetic merchants only, no real people or businesses.
+# truth = what the business really is; expected = the real policy engine's outcome for that truth against the
+# current packs (written by `python -m onboardkit_evals regen`; do not hand-edit).
+cases:
+- id: travel_j4_tours_denver
+  text: Northlight Adventures LLC runs small-group hiking tours in Colorado. Team of 8 in Denver. northlightadventures.com
+  pages:
+  - url: northlightadventures.com
+    text: Northlight Adventures | Small-group hiking tours in the Colorado Rockies. Full refund up to 14 days before
+      departure; see our cancellation policy.
+  truth:
+    industry: travel_ticketing
+    segment: smb
+    country: US
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - threshold:t2
+  tags:
+  - j4
+- id: travel_j4_no_refund_policy
+  text: Summit Trails LLC runs guided tours in the Rockies. Team of 6 in Denver. summittrails.com
+  pages:
+  - url: summittrails.com
+    text: Summit Trails | Guided tours in the Rockies. Book now.
+  checks:
+    refund_policy:
+      status: needs_document
+  truth:
+    industry: travel_ticketing
+    segment: smb
+    country: US
+  expected:
+    outcome: T3_REVIEW
+    reason_codes:
+    - check_needs_document:refund_policy
+    - threshold:t2
+  tags:
+  - j4
+  - check_needs_document
+- id: travel_agent_miami
+  text: I'm a solo travel agent booking vacation packages and cruises. Miami.
+  truth:
+    industry: travel_ticketing
+    segment: sole_prop
+    country: US
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t2
+- id: travel_concerts_toronto
+  text: Ticketing for local concerts and comedy nights in Toronto. We're a company of 5.
+  truth:
+    industry: travel_ticketing
+    segment: smb
+    country: CA
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t2
+- id: travel_retreats_calgary
+  text: Yoga retreats in the Rockies, booked online. It's just me organizing, Calgary.
+  truth:
+    industry: travel_ticketing
+    segment: sole_prop
+    country: CA
+  expected:
+    outcome: T3_REVIEW
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t3
+- id: travel_whales_halifax
+  text: Whale-watching boat tours out of Halifax, Nova Scotia. Family company, 9 employees.
+  truth:
+    industry: travel_ticketing
+    segment: smb
+    country: CA
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t2
+- id: travel_festival_seattle
+  text: Festival tickets and VIP packages for a summer music festival in Seattle. Team of 30 at Soundwave Events
+    Inc.
+  truth:
+    industry: travel_ticketing
+    segment: smb
+    country: US
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t2
+- id: travel_food_tours_montreal
+  text: Walking food tours of Montreal, run by me.
+  truth:
+    industry: travel_ticketing
+    segment: sole_prop
+    country: CA
+  expected:
+    outcome: T3_REVIEW
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t3
+  tags:
+  - segment_gap
+- id: travel_escape_room_boise
+  text: Escape room bookings and gift cards in Boise, ID. 4 employees.
+  truth:
+    industry: travel_ticketing
+    segment: smb
+    country: US
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t2
+  tags:
+  - keyword_gap
+- id: travel_niagara_toronto
+  text: Bus tours to Niagara Falls from Toronto, Ontario. Small company with 12 employees.
+  truth:
+    industry: travel_ticketing
+    segment: smb
+    country: CA
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t2
+- id: travel_cruise_enterprise_us
+  text: A publicly traded cruise line with 1000 employees; we want online deposits for bookings across the United
+    States.
+  truth:
+    industry: travel_ticketing
+    segment: enterprise
+    country: US
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t2
+  tags:
+  - keyword_gap
+- id: travel_kayak_tours_portland
+  text: Kayak tours and rentals on the Columbia River, Portland, OR. Just me in summer.
+  truth:
+    industry: travel_ticketing
+    segment: sole_prop
+    country: US
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t2

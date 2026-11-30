@@ -1,0 +1,173 @@
+# Golden onboarding set (ADR-0015): synthetic merchants only, no real people or businesses.
+# truth = what the business really is; expected = the real policy engine's outcome for that truth against the
+# current packs (written by `python -m onboardkit_evals regen`; do not hand-edit).
+cases:
+- id: food_tacos_chicago
+  text: 'Rosa''s Tacos is my own food truck in Chicago: street tacos, birria and agua fresca. Catering available.
+    rosastacos.com'
+  pages:
+  - url: rosastacos.com
+    text: Rosa's Tacos food truck. Street tacos, birria and agua fresca. Parked at Wicker Park, Chicago, Tuesday
+      to Sunday. Catering available.
+  truth:
+    industry: food_beverage
+    segment: sole_prop
+    country: US
+  expected:
+    outcome: T3_REVIEW
+    reason_codes:
+    - industry_uncorroborated
+    - threshold:t1
+  tags:
+  - tl3_corroboration
+- id: food_bakery_brooklyn
+  text: 'Sweet Rise Bakery LLC: sourdough, croissants and cupcakes. Team of 9 in Brooklyn, New York.'
+  truth:
+    industry: food_beverage
+    segment: smb
+    country: US
+  expected:
+    outcome: T3_REVIEW
+    reason_codes:
+    - check_warn:web_presence
+    - industry_uncorroborated
+    - signal:no_web_presence
+    - threshold:t1
+- id: food_coffee_cart_denver
+  text: I run a coffee cart at the farmers market in Denver on weekends. Just me.
+  truth:
+    industry: food_beverage
+    segment: sole_prop
+    country: US
+  expected:
+    outcome: T3_REVIEW
+    reason_codes:
+    - check_warn:web_presence
+    - industry_uncorroborated
+    - signal:no_web_presence
+    - threshold:t2
+- id: food_bbq_austin
+  text: Smoke and Oak BBQ catering for weddings and corporate events. We're 12 employees in Austin, Texas.
+  truth:
+    industry: food_beverage
+    segment: smb
+    country: US
+  expected:
+    outcome: T3_REVIEW
+    reason_codes:
+    - check_warn:web_presence
+    - industry_uncorroborated
+    - signal:no_web_presence
+    - threshold:t1
+- id: food_pizza_toronto
+  text: Wood-fired pizza at pop-ups around Toronto. Solo operation.
+  truth:
+    industry: food_beverage
+    segment: sole_prop
+    country: CA
+  expected:
+    outcome: T3_REVIEW
+    reason_codes:
+    - check_warn:web_presence
+    - industry_uncorroborated
+    - signal:no_web_presence
+    - threshold:t2
+- id: food_juice_vancouver
+  text: Cold-pressed juice delivery in Vancouver. We're a company of 6.
+  truth:
+    industry: food_beverage
+    segment: smb
+    country: CA
+  expected:
+    outcome: T3_REVIEW
+    reason_codes:
+    - check_warn:web_presence
+    - industry_uncorroborated
+    - signal:no_web_presence
+    - threshold:t2
+- id: food_meals_calgary
+  text: Healthy weekly meals, prepped and delivered in Calgary. I'm a sole proprietor.
+  truth:
+    industry: food_beverage
+    segment: sole_prop
+    country: CA
+  expected:
+    outcome: T3_REVIEW
+    reason_codes:
+    - check_warn:web_presence
+    - industry_uncorroborated
+    - signal:no_web_presence
+    - threshold:t2
+- id: food_ice_cream_ottawa
+  text: Artisanal ice cream and sorbet from my scoop shop in Ottawa, ON. It's just me.
+  truth:
+    industry: food_beverage
+    segment: sole_prop
+    country: CA
+  expected:
+    outcome: T3_REVIEW
+    reason_codes:
+    - check_warn:web_presence
+    - industry_uncorroborated
+    - signal:no_web_presence
+    - threshold:t2
+  tags:
+  - keyword_gap
+- id: food_dumplings_edit_seattle
+  text: Mama Lin's dumplings, a food truck in Seattle. Just me.
+  edits:
+    industry_id: food_beverage
+  truth:
+    industry: food_beverage
+    segment: sole_prop
+    country: US
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t2
+  tags:
+  - merchant_chose_industry
+  - tl3_corroboration
+- id: food_cafe_montreal
+  text: Cafe Lumiere, a small cafe and restaurant in Montreal, Quebec. Team of 15.
+  truth:
+    industry: food_beverage
+    segment: smb
+    country: CA
+  expected:
+    outcome: T3_REVIEW
+    reason_codes:
+    - check_warn:web_presence
+    - industry_uncorroborated
+    - signal:no_web_presence
+    - threshold:t2
+- id: food_burger_enterprise_us
+  text: Burger Republic is a multinational restaurant chain with 1000 employees. We need payments for online ordering
+    at our stores across the United States.
+  truth:
+    industry: food_beverage
+    segment: enterprise
+    country: US
+  expected:
+    outcome: T3_REVIEW
+    reason_codes:
+    - check_warn:web_presence
+    - industry_uncorroborated
+    - signal:no_web_presence
+    - threshold:t1
+- id: food_bakery_edit_chicago
+  text: Little Oven bakery, cupcakes and cookies for birthdays. My own business in Chicago. littleoven.com
+  edits:
+    industry_id: food_beverage
+  truth:
+    industry: food_beverage
+    segment: sole_prop
+    country: US
+  expected:
+    outcome: T1_AUTO_APPROVE
+    reason_codes:
+    - threshold:t1
+  tags:
+  - merchant_chose_industry
