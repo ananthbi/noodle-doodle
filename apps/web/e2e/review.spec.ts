@@ -79,10 +79,10 @@ test("J3: analyst sees the injected text inert, is refused outside the pinned po
   // Client-side bound: a limit above the pinned T2 maximum is caught before sending.
   await page.getByTestId("decision-back").click();
   await page.getByTestId("decision-reason").selectOption("verified_low_risk");
-  await page.getByTestId("decision-limit").fill("20000");
+  await page.getByTestId("decision-limit-input").fill("20000");
   await page.getByTestId("decision-review").click();
   await expect(page.getByTestId("decision-error-summary")).toBeFocused();
-  await page.getByTestId("decision-limit").fill("5000");
+  await page.getByTestId("decision-limit-input").fill("5000");
   await page.getByTestId("decision-condition-payout_hold").check();
   await page.getByTestId("decision-review").click();
   await expect(page.getByTestId("decision-confirm-limit")).toHaveText("$5,000.00");

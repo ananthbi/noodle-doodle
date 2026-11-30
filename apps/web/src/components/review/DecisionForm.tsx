@@ -379,7 +379,7 @@ export function DecisionForm({ mode, pack, options, onDone, onReload }: Props) {
                     aria-invalid={errorFor("limit") ? true : undefined}
                     aria-describedby={errorFor("limit") ? "decision-limit-hint decision-limit-error" : "decision-limit-hint"}
                     className={`${input} mt-1 max-w-xs`}
-                    data-testid="decision-limit"
+                    data-testid="decision-limit-input"
                   />
                   {errorFor("limit") ? (
                     <p id="decision-limit-error" className={errorText}>
