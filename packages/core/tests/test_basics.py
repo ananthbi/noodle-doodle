@@ -25,7 +25,25 @@ from onboardkit_core.tenancy import (
 )
 
 
-@pytest.mark.parametrize("prefix", ["case", "mrc", "evt", "tok", "msg", "dec", "pay"])
+@pytest.mark.parametrize(
+    "prefix",
+    [
+        "case",
+        "mrc",
+        "evt",
+        "tok",
+        "msg",
+        "dec",
+        "pay",
+        "rvw",
+        "asg",
+        "adc",
+        "apl",
+        "aps",
+        "sig",
+        "rsm",
+    ],
+)
 def test_new_ids_are_valid_uuid7(prefix: str) -> None:
     value = new_id(prefix)  # type: ignore[arg-type]
     assert value.startswith(f"{prefix}_")

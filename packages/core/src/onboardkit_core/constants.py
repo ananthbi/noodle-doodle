@@ -28,6 +28,12 @@ TOPIC_MERCHANT_CONFIRMED: Final = "merchant.confirmed"
 TOPIC_PAYMENT_COMPLETED: Final = "payment.completed"
 #: payload: {"provider", "inquiry_id", "vendor_event_id", "event_name", "status": str|None}
 TOPIC_KYC_UPDATED: Final = "kyc.updated"
+#: Sent by the api after it committed an analyst decision on a T3 case (M2).
+#: payload: {"decision_id": "dec_...", "outcome": "approve"|"decline", "review_item_id": "rvw_..."}
+TOPIC_REVIEW_DECIDED: Final = "review.decided"
+#: Sent by the api after it committed an appeal decision (M2).
+#: payload: {"decision_id": "dec_...", "outcome": "upheld"|"overturned", "appeal_id": "apl_..."}
+TOPIC_APPEAL_DECIDED: Final = "appeal.decided"
 
 
 def workflow_id_for_case(case_id: str) -> str:
@@ -53,3 +59,6 @@ INTERNAL_TOKEN_TTL_SECONDS: Final = 60
 # ---------------------------------------------------------------- roles (ADR-0010)
 ROLE_MERCHANT: Final = "merchant"
 ROLE_PLATFORM_ADMIN: Final = "platform_admin"
+#: Tenant-scoped staff roles (M2 reviewer surface). `senior_analyst` includes every `analyst` right.
+ROLE_ANALYST: Final = "analyst"
+ROLE_SENIOR_ANALYST: Final = "senior_analyst"
