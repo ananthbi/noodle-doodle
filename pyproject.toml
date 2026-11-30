@@ -61,8 +61,9 @@ src = [
     "services/worker/src",
     "services/vault/src",
     "services/fetcher/src",
+    "evals/src",
 ]
-extend-exclude = ["reference-prototype", "apps", "node_modules"]
+extend-exclude = ["reference-prototype", "apps", "node_modules", ".claude"]
 
 [tool.ruff.format]
 quote-style = "double"
@@ -98,6 +99,7 @@ known-first-party = [
     "onboardkit_worker",
     "onboardkit_vault",
     "onboardkit_fetcher",
+    "onboardkit_evals",
 ]
 
 # ---------------------------------------------------------------- mypy

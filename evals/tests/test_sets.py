@@ -6,7 +6,6 @@ from collections import Counter
 
 from onboardkit_evals.cases import Attack, FaithCase, GoldenCase
 from onboardkit_evals.pipeline import ground_truth
-
 from onboardkit_policy.bundle import Bundle
 
 

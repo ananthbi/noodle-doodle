@@ -47,3 +47,6 @@ requirements-audit.txt
 
 # Schemathesis run cache (tests/contract)
 .schemathesis/
+
+# Claude Code agent worktrees (local only)
+.claude/worktrees/
