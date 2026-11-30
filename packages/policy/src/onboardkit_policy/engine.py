@@ -8,17 +8,20 @@ industry). Every failure, error, missing result or inconsistency fails closed to
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import Any
 
 from .bundle import Bundle, canonical_json, sha256_hex
+from .corroboration import corroboration, web_category_match_enabled
 from .models import CheckResult, Decision, EffectivePolicy, Money, Signal, Tier
 from .packs import GlobalPolicy
 
 LOW_CONFIDENCE_SIGNAL = "industry_low_confidence"
 UNCORROBORATED_INDUSTRY = "industry_uncorroborated"
-#: Confidence the worker sets when the merchant picked the industry themselves (confirm_and_pin);
-#: the intake agent caps model/heuristic confidence below it (onboardkit_agents.intake).
-MERCHANT_CHOSEN_CONFIDENCE = 1.0
+CATEGORY_CONFLICT = "industry_category_conflict"
 SANCTIONS_CHECK = "sanctions"
+#: CheckResult fields added in M2. Left out of the inputs digest while unset, so decisions
+#: recorded before they existed replay to the same inputs_hash (FR-3.5).
+_M2_CHECK_FIELDS = ("category_match", "industry_code")
 
 TEMPLATE_FOR_TIER: dict[Tier, str] = {
     Tier.T1_AUTO_APPROVE: "decision.t1_approved",
@@ -72,7 +75,10 @@ def _signal_findings(
     return points, findings
 
 
-def _industry_findings(eff: EffectivePolicy, pol: GlobalPolicy) -> list[Finding]:
+def _industry_findings(
+    eff: EffectivePolicy, checks: Sequence[CheckResult], bundle: Bundle
+) -> list[Finding]:
+    pol = bundle.policy
     findings: list[Finding] = []
     if eff.prohibited:
         confident = eff.industry_confidence >= pol.industry_low_confidence_below
@@ -83,11 +89,18 @@ def _industry_findings(eff: EffectivePolicy, pol: GlobalPolicy) -> list[Finding]
     if eff.restricted:
         findings.append((Tier.T3_REVIEW, "restricted_industry"))
     # T-L3: an AI-proposed industry next to a restricted one is not trusted for an automated
-    # approval unless corroborated. The only corroboration available today is the merchant choosing
-    # the industry themselves; web presence is pass/warn and carries no category match yet.
-    merchant_chose = eff.industry_confidence >= MERCHANT_CHOSEN_CONFIDENCE
-    if eff.industry_id in pol.corroboration_required_industries and not merchant_chose:
-        findings.append((Tier.T3_REVIEW, UNCORROBORATED_INDUSTRY))
+    # approval unless corroborated: the merchant chose it, a KYB vendor's industry code maps to it,
+    # or (only when enabled) the web-presence category matched (corroboration.py).
+    if eff.industry_id in pol.corroboration_required_industries:
+        how = corroboration(eff, checks, pol, bundle.industries)
+        if how is None:
+            findings.append((Tier.T3_REVIEW, UNCORROBORATED_INDUSTRY))
+        elif how != "merchant":
+            findings.append((Tier.T1_AUTO_APPROVE, f"industry_corroborated:{how}"))
+    if web_category_match_enabled(pol) and any(
+        c.check == "web_presence" and c.category_match == "conflict" for c in checks
+    ):
+        findings.append((Tier.T3_REVIEW, CATEGORY_CONFLICT))
     return findings
 
 
@@ -99,13 +112,21 @@ def _threshold_finding(score: int, pol: GlobalPolicy) -> Finding:
     return Tier.T3_REVIEW, "threshold:t3"
 
 
+def _check_digest(check: CheckResult) -> dict[str, Any]:
+    data: dict[str, Any] = check.model_dump(mode="json")
+    for key in _M2_CHECK_FIELDS:
+        if data[key] is None:
+            del data[key]
+    return data
+
+
 def inputs_hash(
     eff: EffectivePolicy, checks: Sequence[CheckResult], signals: Sequence[Signal]
 ) -> str:
     """Order-independent digest of everything decide() reads besides the bundle (FR-3.5 replay)."""
     payload = {
         "eff": eff.model_dump(mode="json"),
-        "checks": sorted(canonical_json(c.model_dump(mode="json")) for c in checks),
+        "checks": sorted(canonical_json(_check_digest(c)) for c in checks),
         "signals": sorted({s.code for s in signals}),
     }
     return sha256_hex(canonical_json(payload))
@@ -132,7 +153,7 @@ def decide(
     ]
     for check in checks:
         findings += _check_findings(check, pol)
-    findings += _industry_findings(eff, pol)
+    findings += _industry_findings(eff, checks, bundle)
 
     score = eff.base_risk + signal_points
     findings.append(_threshold_finding(score, pol))

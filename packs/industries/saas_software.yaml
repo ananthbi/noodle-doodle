@@ -3,6 +3,8 @@ schema_version: 1
 id: saas_software
 name: SaaS and software
 mcc: ['5734', '7372']
+# NAICS 2022 prefixes for KYB vendor corroboration: software publishers, computing infrastructure, custom programming.
+naics: ['5132', '5182', '541511']
 keywords: [saas, software, subscription, api, developers, platform, app, invoicing api, b2b software, cloud]
 base_risk: 12
 extra_checks: []

@@ -22,6 +22,7 @@ from onboardkit_policy import (
     Decision,
     EffectivePolicy,
     GuardrailError,
+    IndustryCode,
     MerchantProfile,
     PackValidationError,
     Segment,
@@ -32,6 +33,7 @@ from onboardkit_policy import (
     apply_overlay,
     compose,
     decide,
+    industries_for_code,
     make_bundle,
 )
 
@@ -451,3 +453,33 @@ def test_platform_approved_overlay_can_loosen(baseline: Bundle) -> None:
         signals=frozenset({"no_web_presence"}),
     )
     assert approval_rank(outcome(tenant, profile, i)) > approval_rank(outcome(baseline, profile, i))
+
+
+# ---------------------------------------------------------------- M2: vendor industry codes
+_naics = st.sampled_from(["722511", "311811", "325411", "456191", "513210", "561520", "111110"])
+_kyb_status = st.sampled_from(["pass", "warn", "review", "needs_document", "fail", "error"])
+
+
+@SETTINGS
+@given(profile=any_profiles, i=any_inputs, code=_naics, status=_kyb_status)
+def test_vendor_industry_code_only_helps_when_it_matches_the_confirmed_industry(
+    baseline: Bundle, profile: MerchantProfile, i: Inputs, code: str, status: str
+) -> None:
+    """ADR-0001 corroboration: adding a KYB industry code is more permissive only when the KYB
+    check passed and the code maps to exactly the confirmed industry; otherwise it never helps."""
+    eff = compose(baseline, profile)
+    if isinstance(eff, Unsupported):
+        return
+    without = decide(baseline, eff, i.checks(), i.signal_list())
+    vendor = CheckResult(
+        check="kyb_industry",
+        status=status,  # type: ignore[arg-type]
+        industry_code=IndustryCode(scheme="naics", code=code),
+    )
+    with_code = decide(baseline, eff, [*i.checks(), vendor], i.signal_list())
+    if approval_rank(with_code) > approval_rank(without):
+        assert status == "pass"
+        assert industries_for_code(baseline.industries, vendor.industry_code) == (  # type: ignore[arg-type]
+            eff.industry_id,
+        )
+        assert eff.industry_id in baseline.policy.corroboration_required_industries
