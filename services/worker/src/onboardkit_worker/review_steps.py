@@ -27,6 +27,7 @@ from onboardkit_policy import (
     make_bundle,
 )
 from onboardkit_worker.ports import (
+    AgentMessage,
     AppealInsert,
     AuditSpec,
     CaseRow,
@@ -127,6 +128,11 @@ class ReviewSteps:
             refs: dict[str, str] | None = None,
         ) -> None: ...
 
+        def _msg(self, template_id: str, body: str | None = None) -> AgentMessage: ...
+
+        @staticmethod
+        def _msg_event(m: AgentMessage) -> EventSpec: ...
+
     # ------------------------------------------------------------ pinned bundle
     async def pinned_bundle(self, case: CaseRow) -> Bundle | None:
         """The case's pinned bundle: the in-process cache, else ``policy_bundles`` (hash-checked).
@@ -188,8 +194,7 @@ class ReviewSteps:
             from onboardkit_worker.steps import _error_code
 
             return VendorRef(None, _error_code(exc))
-        # No chat message: the agents lane owns agent copy (coordination note requests an
-        # `agent.business_action` template). The merchant view shows the action from the event.
+        msg = self._msg("agent.business_action")
         await d.store.apply(
             Mutation(
                 case.tenant_id,
@@ -206,12 +211,14 @@ class ReviewSteps:
                         action_url=inquiry.hosted_url,
                     ),
                 ),
+                agent_messages=(msg,),
                 events=(
                     EventSpec("check.started", {"check": HOSTED_KYB_CHECKS[0]}),
                     EventSpec(
                         "check.action_required",
                         {"check": HOSTED_KYB_CHECKS[0], "action_url": inquiry.hosted_url},
                     ),
+                    self._msg_event(msg),
                 ),
             )
         )
