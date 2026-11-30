@@ -25,6 +25,7 @@ FallbackReason = Literal[
     "budget_exceeded",
     "rate_limited",
     "unsupported_schema",
+    "unfaithful_output",
 ]
 
 _log = structlog.get_logger("onboardkit_agents")

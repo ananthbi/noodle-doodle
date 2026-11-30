@@ -12,6 +12,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from onboardkit_agents.evidence import ReviewEvidence
 from onboardkit_policy.models import Channel, MerchantProfile, Money, Segment
 
 UNKNOWN_INDUSTRY = "_unknown"
@@ -101,6 +102,9 @@ class FencedContent(_Strict):
     truncated: bool
     original_chars: Annotated[int, Field(ge=0)]
     content_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+    #: Injection heuristics run on the whole raw page at fence time, before capping and escaping,
+    #: as ``(pattern_id, escaped excerpt)``. Never rendered to a model.
+    injection_findings: tuple[tuple[str, str], ...] = ()
 
     def render(self) -> str:
         return f'<untrusted_content source="{self.source}">\n{self.text}\n</untrusted_content>'
@@ -124,8 +128,17 @@ class UntrustedBlock(_Strict):
     content: FencedContent
 
 
+class EvidenceBlock(_Strict):
+    """Reviewer evidence: categorical facts and codes only (no free text, no PII), so it is
+    trusted structured data rather than untrusted content."""
+
+    kind: Literal["evidence"] = "evidence"
+    evidence: ReviewEvidence
+
+
 ContentBlock = Annotated[
-    InstructionBlock | MerchantTextBlock | UntrustedBlock, Field(discriminator="kind")
+    InstructionBlock | MerchantTextBlock | UntrustedBlock | EvidenceBlock,
+    Field(discriminator="kind"),
 ]
 
 

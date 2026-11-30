@@ -11,12 +11,15 @@ from onboardkit_agents.heuristics import extract_profile
 from onboardkit_agents.knowledge import IntakeKnowledge
 from onboardkit_agents.llm.base import CallContext, UnsupportedSchemaError
 from onboardkit_agents.models import (
+    EvidenceBlock,
     FencedContent,
     LLMMessage,
     MerchantTextBlock,
     ProfileExtraction,
     UntrustedBlock,
 )
+from onboardkit_agents.summary import SummaryDraft
+from onboardkit_agents.summary_offline import summarize_evidence
 from onboardkit_agents.tracing import AgentTrace, LogTraceSink, TraceSink
 
 OFFLINE_MODEL = "heuristic-v1"
@@ -40,6 +43,23 @@ class OfflineProvider:
         input_schema: dict[str, object] | None = None,
     ) -> T:
         started = time.perf_counter()
+        if issubclass(schema, SummaryDraft):
+            evidence = next(
+                (
+                    b.evidence
+                    for m in messages
+                    if m.role == "user"
+                    for b in m.content
+                    if isinstance(b, EvidenceBlock)
+                ),
+                None,
+            )
+            if evidence is None:
+                self._record(ctx, schema, started, "not_attempted", "unsupported_schema")
+                raise UnsupportedSchemaError(f"{schema.__name__} needs an evidence block")
+            summary = schema.model_validate(summarize_evidence(evidence).model_dump())
+            self._record(ctx, schema, started, "valid", "none")
+            return summary
         if not issubclass(schema, ProfileExtraction):
             self._record(ctx, schema, started, "not_attempted", "unsupported_schema")
             raise UnsupportedSchemaError(schema.__name__)
