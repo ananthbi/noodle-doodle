@@ -97,6 +97,11 @@ AGENT_COPY: dict[str, AgentCopy] = {
             "a couple of minutes.",
         ),
         AgentCopy(
+            "agent.business_action",
+            "Please verify your business with our partner using the secure link. It usually "
+            "takes a few minutes.",
+        ),
+        AgentCopy(
             "agent.payment_link_ready",
             "You're approved to start. Make a small test payment with the sandbox link to go live.",
         ),

@@ -27,9 +27,12 @@ from onboardkit_policy import (
     make_bundle,
 )
 from onboardkit_worker.ports import (
+    AgentMessage,
     AppealInsert,
     AuditSpec,
+    BundleSource,
     CaseRow,
+    CaseStore,
     CheckNotTerminal,
     CheckUpsert,
     DecisionRow,
@@ -101,6 +104,26 @@ def add_business_days(start: datetime, days: int) -> datetime:
     return out
 
 
+async def load_pinned_bundle(
+    bundles: BundleSource, store: CaseStore, tenant_id: str, bundle_hash: str | None
+) -> Bundle | None:
+    """A pinned bundle: the in-process cache, else ``policy_bundles`` (hash-checked). None when
+    neither has it."""
+    if bundle_hash is None:
+        return None
+    cached = bundles.by_hash(tenant_id, bundle_hash)
+    if cached is not None:
+        return cached
+    text = await store.get_policy_bundle(tenant_id, bundle_hash)
+    if text is None:
+        return None
+    try:
+        bundle = make_bundle(json.loads(text), tenant_id=tenant_id)
+    except (ValueError, PolicyError):
+        return None
+    return bundle if bundle.hash == bundle_hash else None
+
+
 def _source_kind(source: str) -> tuple[_SOURCE_KIND, str | None]:
     """Map an agent/worker signal source code onto ``case_signals.source_kind`` (+ ref)."""
     if source == "merchant_message":
@@ -127,23 +150,17 @@ class ReviewSteps:
             refs: dict[str, str] | None = None,
         ) -> None: ...
 
+        def _msg(self, template_id: str, body: str | None = None) -> AgentMessage: ...
+
+        @staticmethod
+        def _msg_event(m: AgentMessage) -> EventSpec: ...
+
     # ------------------------------------------------------------ pinned bundle
     async def pinned_bundle(self, case: CaseRow) -> Bundle | None:
-        """The case's pinned bundle: the in-process cache, else ``policy_bundles`` (hash-checked).
-        None when neither has it; callers fail closed."""
-        if case.bundle_hash is None:
-            return None
-        cached = self.d.bundles.by_hash(case.tenant_id, case.bundle_hash)
-        if cached is not None:
-            return cached
-        text = await self.d.store.get_policy_bundle(case.tenant_id, case.bundle_hash)
-        if text is None:
-            return None
-        try:
-            bundle = make_bundle(json.loads(text), tenant_id=case.tenant_id)
-        except (ValueError, PolicyError):
-            return None
-        return bundle if bundle.hash == case.bundle_hash else None
+        """The case's pinned bundle (see ``load_pinned_bundle``); callers fail closed on None."""
+        return await load_pinned_bundle(
+            self.d.bundles, self.d.store, case.tenant_id, case.bundle_hash
+        )
 
     async def _effective(self, case: CaseRow, bundle: Bundle) -> EffectivePolicy | None:
         from onboardkit_worker.steps import _draft
@@ -188,8 +205,7 @@ class ReviewSteps:
             from onboardkit_worker.steps import _error_code
 
             return VendorRef(None, _error_code(exc))
-        # No chat message: the agents lane owns agent copy (coordination note requests an
-        # `agent.business_action` template). The merchant view shows the action from the event.
+        msg = self._msg("agent.business_action")
         await d.store.apply(
             Mutation(
                 case.tenant_id,
@@ -206,12 +222,14 @@ class ReviewSteps:
                         action_url=inquiry.hosted_url,
                     ),
                 ),
+                agent_messages=(msg,),
                 events=(
                     EventSpec("check.started", {"check": HOSTED_KYB_CHECKS[0]}),
                     EventSpec(
                         "check.action_required",
                         {"check": HOSTED_KYB_CHECKS[0], "action_url": inquiry.hosted_url},
                     ),
+                    self._msg_event(msg),
                 ),
             )
         )

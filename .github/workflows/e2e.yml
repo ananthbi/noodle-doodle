@@ -19,6 +19,10 @@ env:
   PNPM_VERSION: "9.15.0"
   E2E_BASE_URL: http://localhost:3000
   API_URL: http://localhost:8000
+  # Compose ENV for every service, the web included: local mounts the API's dev issuer and renders the web's
+  # dev staff sign-in, whose token carries tid=ten_default (trusted only in local|test). No STAFF_ORG_TENANTS
+  # is needed for that; it maps real IdP `org_id`s.
+  ENV: local
   # Load and contract runs come from a single runner address. The per-address abuse limits are
   # covered by services/api/tests/test_ratelimit.py; here they would only measure the limiter.
   SESSION_CREATE_PER_MINUTE: "1000"

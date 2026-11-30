@@ -68,6 +68,32 @@ class DecisionRow:
     decided_by_kind: str
     bundle_hash: str
     inputs: Mapping[str, Any]
+    risk_score: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CaseFactsRow:
+    """Categorical facts of the confirmed profile, for the reviewer summary. The store selects
+    only these keys: business name, description and URL are never read (``has_web_url`` only)."""
+
+    industry_id: str | None
+    industry_confidence: float | None
+    segment: str | None
+    country: str | None
+    channels: tuple[str, ...]
+    has_web_url: bool
+    bundle_hash: str | None
+    required_checks: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class SignalRefRow:
+    """A ``case_signals`` row without its source URL or (untrusted) excerpt."""
+
+    id: str
+    code: str
+    source_kind: str
+    detector: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -377,6 +403,17 @@ class CaseStore(Protocol):
 
     async def signal_codes(self, tenant_id: str, case_id: str) -> frozenset[str]: ...
 
+    # Reviewer summary reads: categorical facts and codes only, never identifying text.
+    async def case_facts(self, tenant_id: str, case_id: str) -> CaseFactsRow | None: ...
+
+    async def signal_refs(self, tenant_id: str, case_id: str) -> tuple[SignalRefRow, ...]:
+        """Oldest first (``detected_at``, ``id``), like the api's evidence pack."""
+        ...
+
+    async def engine_decision(self, tenant_id: str, case_id: str) -> DecisionRow | None:
+        """The latest policy-engine decision (``risk_score`` set)."""
+        ...
+
     async def apply(self, mutation: Mutation) -> bool: ...
 
 
@@ -433,10 +470,10 @@ class IdFactory(Protocol):
 class ReviewerSummarizer(Protocol):
     """Advisory reviewer summary with citations (FR-4.2 P1, ADR-0015).
 
-    Implemented by the agents lane (``onboardkit_agents``: ``ReviewSummaryAgent.run(evidence)``);
-    the adapter builds the evidence pack for the item, calls the agent and returns a draft whose
-    citations resolve to evidence refs. Called by the worker when a review item opens, never on a
-    request path. ``None`` = no summary (the default offline stub; the analyst sees none).
+    ``onboardkit_worker.adapters.summary.AgentSummarizer`` builds the agent's evidence from the
+    store (refs from ``onboardkit_core.evidence_refs``, as in the api's evidence pack), calls
+    ``ReviewerSummaryAgent`` and returns a draft whose citations resolve to evidence refs. Called by
+    the worker when a review item opens, never on a request path. ``None`` = no summary.
     """
 
     async def summarize(
@@ -445,7 +482,7 @@ class ReviewerSummarizer(Protocol):
 
 
 class NoopSummarizer:
-    """Default until the agents lane ships the summary agent: never produces a summary."""
+    """Never produces a summary (tests and wiring without an LLM factory)."""
 
     async def summarize(
         self, tenant_id: str, case_id: str, review_item_id: str

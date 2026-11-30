@@ -26,6 +26,16 @@ from onboardkit_api.review_records import (
 )
 from onboardkit_api.review_service import engine_decision
 from onboardkit_api.store import CaseRecord
+from onboardkit_core.evidence_refs import (
+    POLICY_REF,
+    PROFILE_REF,
+    appeal_statement_ref,
+    audit_ref,
+    check_ref,
+    decision_ref,
+    risk_ref,
+    signal_ref,
+)
 from onboardkit_policy import (
     Bundle,
     EffectivePolicy,
@@ -90,7 +100,7 @@ def _profile(case: CaseRecord, eff: EffectivePolicy | None) -> dict[str, Any]:
     volume = p.get("expected_monthly_volume")
     channels = p.get("channels")
     return {
-        "evidence_ref": "profile:confirmed",
+        "evidence_ref": PROFILE_REF,
         "business_name": p.get("business_name"),
         "description": p.get("description"),
         "industry_id": p.get("industry_id"),
@@ -124,7 +134,7 @@ def _checks(details: Sequence[CheckDetail], engine: FullDecision | None) -> list
         category = e.get("category_match") if c.check == "web_presence" else None
         out.append(
             {
-                "evidence_ref": f"check:{c.check}",
+                "evidence_ref": check_ref(c.check),
                 "check": c.check,
                 "status": c.status,
                 "provider": c.provider,
@@ -147,7 +157,7 @@ def _signals(signals: Sequence[SignalRecord]) -> list[dict[str, Any]]:
     return [
         {
             "id": s.id,
-            "evidence_ref": f"signal:{s.id}",
+            "evidence_ref": signal_ref(s.id),
             "code": s.code,
             "source_kind": s.source_kind,
             "source_ref": s.source_ref,
@@ -176,7 +186,7 @@ def _risk(engine: FullDecision | None, bundle: Bundle | None) -> dict[str, Any] 
     items = eff.get("risk_breakdown") if isinstance(eff, Mapping) else None
     th = bundle.policy.thresholds if bundle is not None else None
     return {
-        "evidence_ref": f"risk:{engine.id}",
+        "evidence_ref": risk_ref(engine.id),
         "risk_score": engine.risk_score,
         "tier": engine.tier,
         "items": [
@@ -202,7 +212,7 @@ def _policy(
         sla_hours = max(1, int((item.due_at - item.opened_at).total_seconds() // 3600))
         appeal_days = appeal.sla_business_days if appeal is not None else 5
     return {
-        "evidence_ref": "policy:bundle",
+        "evidence_ref": POLICY_REF,
         "bundle_hash": case.bundle_hash,
         "bundle_version": bundle.version if bundle is not None else case.bundle_version,
         "pinned_at": _ts(case.profile_confirmed_at),
@@ -215,7 +225,7 @@ def _policy(
 def decision_record(d: FullDecision) -> dict[str, Any]:
     return {
         "id": d.id,
-        "evidence_ref": f"decision:{d.id}",
+        "evidence_ref": decision_ref(d.id),
         "tier": d.tier,
         "decided_by_kind": d.decided_by_kind,
         "decided_by": d.decided_by,
@@ -294,7 +304,7 @@ def _appeal(
         "statements": [
             {
                 "id": s.id,
-                "evidence_ref": f"appeal:{s.id}",
+                "evidence_ref": appeal_statement_ref(s.id),
                 "submitted_at": _ts(s.created_at),
                 "text": s.body,
             }
@@ -309,7 +319,7 @@ def _audit(rows: Sequence[AuditRecord], total: int) -> dict[str, Any]:
         "entries": [
             {
                 "seq": r.seq,
-                "evidence_ref": f"audit:{r.seq}",
+                "evidence_ref": audit_ref(r.seq),
                 "occurred_at": rfc3339(r.occurred_at),
                 "actor_type": r.actor_type,
                 "actor_id": r.actor_id[:255],
@@ -429,7 +439,7 @@ def build_pack(
 
 
 def _refs(pack: Mapping[str, Any]) -> set[str]:
-    refs = {"policy:bundle", pack["profile"]["evidence_ref"]}
+    refs = {POLICY_REF, pack["profile"]["evidence_ref"]}
     refs |= {c["evidence_ref"] for c in pack["checks"]}
     refs |= {s["evidence_ref"] for s in pack["signals"]}
     refs |= {d["evidence_ref"] for d in pack["decisions"]}

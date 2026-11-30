@@ -40,6 +40,7 @@ from onboardkit_core.models import (
 from onboardkit_core.models import Decision as DecisionRow
 from onboardkit_worker.ports import (
     AppealRow,
+    CaseFactsRow,
     CaseRow,
     CaseStatus,
     CheckNotTerminal,
@@ -55,6 +56,7 @@ from onboardkit_worker.ports import (
     ReviewItemRow,
     RevisionIs,
     SignalInsert,
+    SignalRefRow,
     StatusIn,
 )
 from onboardkit_worker.ports import (
@@ -162,6 +164,7 @@ class SqlCaseStore:
             decided_by_kind=d.decided_by_kind,
             bundle_hash=d.bundle_hash,
             inputs=d.inputs,
+            risk_score=d.risk_score,
         )
 
     async def latest_decision(self, tenant_id: str, case_id: str) -> DecisionView | None:
@@ -227,6 +230,67 @@ class SqlCaseStore:
                 select(CaseSignal.code).where(CaseSignal.case_id == case_id).distinct()
             )
             return frozenset(r[0] for r in rows)
+
+    # ------------------------------------------------------------ reviewer summary reads
+    async def case_facts(self, tenant_id: str, case_id: str) -> CaseFactsRow | None:
+        """Selects allowlisted profile keys server-side: identifying text never leaves the DB."""
+        p = Case.profile
+        async with tenant_session(self._sm, tenant_id) as s:
+            row = (
+                await s.execute(
+                    select(
+                        p["industry_id"].astext,
+                        p["industry_confidence"].astext,
+                        p["segment"].astext,
+                        p["country"].astext,
+                        p["channels"],
+                        p["web_url"].astext.is_not(None),
+                        Case.bundle_hash,
+                        Case.required_checks,
+                    ).where(Case.id == case_id)
+                )
+            ).one_or_none()
+            if row is None:
+                return None
+            industry, confidence, segment, country, channels, has_url, bundle, required = row
+            try:
+                conf = float(confidence) if confidence is not None else None
+            except ValueError:
+                conf = None
+            return CaseFactsRow(
+                industry_id=industry,
+                industry_confidence=conf,
+                segment=segment,
+                country=country,
+                channels=tuple(c for c in channels or () if isinstance(c, str)),
+                has_web_url=bool(has_url),
+                bundle_hash=bundle,
+                required_checks=tuple(required or ()),
+            )
+
+    async def signal_refs(self, tenant_id: str, case_id: str) -> tuple[SignalRefRow, ...]:
+        async with tenant_session(self._sm, tenant_id) as s:
+            rows = await s.execute(
+                select(CaseSignal.id, CaseSignal.code, CaseSignal.source_kind, CaseSignal.detector)
+                .where(CaseSignal.case_id == case_id)
+                .order_by(CaseSignal.detected_at, CaseSignal.id)
+            )
+            return tuple(SignalRefRow(*r) for r in rows)
+
+    async def engine_decision(self, tenant_id: str, case_id: str) -> DecisionView | None:
+        async with tenant_session(self._sm, tenant_id) as s:
+            row = (
+                await s.execute(
+                    select(DecisionRow)
+                    .where(
+                        DecisionRow.case_id == case_id,
+                        DecisionRow.decided_by_kind == "policy_engine",
+                    )
+                    .order_by(DecisionRow.created_at.desc(), DecisionRow.id.desc())
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+            return self._decision_view(row) if row is not None else None
 
     async def _insert_signal(
         self, s: AsyncSession, tenant_id: str, case_id: str, sig: SignalInsert

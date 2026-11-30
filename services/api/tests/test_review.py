@@ -18,6 +18,14 @@ from onboardkit_api.deps import Deps
 from onboardkit_api.review_records import SignalRecord, SummaryRecord
 from onboardkit_api.testing import FakeWorkflows, MemoryStore, bearer, idem
 from onboardkit_core.constants import TOPIC_APPEAL_DECIDED, TOPIC_REVIEW_DECIDED
+from onboardkit_core.evidence_refs import (
+    POLICY_REF,
+    PROFILE_REF,
+    check_ref,
+    decision_ref,
+    risk_ref,
+    signal_ref,
+)
 from onboardkit_policy import Bundle, load_bundle, make_bundle
 
 REPO = Path(__file__).resolve().parents[3]
@@ -174,6 +182,19 @@ async def test_evidence_pack_fences_injected_text_and_audits_the_view(
     assert pack["reviewer_summary"]["advisory"] is True
     refs = [x["evidence_ref"] for k in ("checks", "signals", "decisions") for x in pack[k]]
     assert len(refs) == len(set(refs))
+    # The worker's summary adapter cites with the same scheme (onboardkit_core.evidence_refs).
+    assert (pack["profile"]["evidence_ref"], pack["policy"]["evidence_ref"]) == (
+        PROFILE_REF, POLICY_REF,
+    )  # fmt: skip
+    assert [x["evidence_ref"] for x in pack["checks"]] == [
+        check_ref(x["check"]) for x in pack["checks"]
+    ]
+    assert signal["evidence_ref"] == signal_ref(sig.id)
+    assert [x["evidence_ref"] for x in pack["decisions"]] == [
+        decision_ref(x["id"]) for x in pack["decisions"]
+    ]
+    engine = [d for d in pack["decisions"] if d["decided_by_kind"] == "policy_engine"][-1]
+    assert pack["risk"]["evidence_ref"] == risk_ref(engine["id"])
     actions = [e[0].action for e in s.state.audit["ten_default"]]
     assert "review.viewed" in actions
 

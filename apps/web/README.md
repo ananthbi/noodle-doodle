@@ -29,7 +29,9 @@ Health: `GET /healthz`.
 ## Staff sign-in (ADR-0010)
 Production analysts sign in through the tenant's OIDC IdP. That browser redirect flow is not built yet (blocked on the
 IdP/org mapping work), so outside local/test `/review` shows `sso-unavailable`. In local/test, `dev-signin-form` mints
-a 15-minute token from the API's `POST /dev-oidc/token` (mounted by the API only when its own `ENV` is local|test). The
+a 15-minute token from the API's `POST /dev-oidc/token` (mounted by the API only when its own `ENV` is local|test),
+scoped to `ten_default` through the dev `tenant_id` (`tid`) claim, which the API trusts only in local/test; real staff
+tokens get their tenant from the IdP `org_id` via the API's `STAFF_ORG_TENANTS`. The
 staff token lives in `sessionStorage` only; its claims are decoded for display, and the API enforces every role.
 
 ## data-testid contract (stable; QA's tests/e2e depends on it)

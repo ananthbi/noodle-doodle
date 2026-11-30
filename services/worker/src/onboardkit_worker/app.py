@@ -97,6 +97,7 @@ async def amain() -> None:  # pragma: no cover - process wiring, exercised by co
     from onboardkit_worker.adapters.bundles import FileBundleSource
     from onboardkit_worker.adapters.internal_http import FetcherClient, VaultClient
     from onboardkit_worker.adapters.sql_store import RedisPublisher, SqlCaseStore
+    from onboardkit_worker.adapters.summary import AgentSummarizer
     from onboardkit_worker.adapters.system import CoreIds, UtcClock
     from onboardkit_worker.config import WorkerConfig
     from onboardkit_worker.health import create_health_app, mark_launched
@@ -115,22 +116,26 @@ async def amain() -> None:  # pragma: no cover - process wiring, exercised by co
     # (result reads only) and PayPal (orders) directly; sanctions and the KYB create (which carry
     # PII) go through the vault forward, and webhooks arrive at the api.
     providers = build_providers(needs=WORKER_PROVIDER_NEEDS)
+    store = SqlCaseStore(create_sessionmaker(engine), RedisPublisher(redis))
+    bundles = FileBundleSource(cfg.packs_dir, cfg.tenants_dir)
+    llm = LLMFactory.from_env()
     configure(
         Deps(
-            store=SqlCaseStore(create_sessionmaker(engine), RedisPublisher(redis)),
+            store=store,
             fetcher=FetcherClient(settings.fetcher_url, fetcher_secret),
             vault=VaultClient(settings.vault_url, vault_secret),
-            bundles=FileBundleSource(cfg.packs_dir, cfg.tenants_dir),
+            bundles=bundles,
             kyc=providers.kyc,
             payments=providers.payments,
-            llm=LLMFactory.from_env(),
+            llm=llm,
             clock=UtcClock(),
             ids=CoreIds(),
             vendor_mode=settings.vendor_mode,
             cfg=cfg,
             kyb=providers.kyb,
             kyb_hosted=providers.kyb_hosted,
-            # summarizer: NoopSummarizer until the agents lane ships ReviewSummaryAgent.
+            # Advisory reviewer summary (FR-4.2 P1): same LLM factory (budget ledger, limiter).
+            summarizer=AgentSummarizer(store, bundles, llm),
         )
     )
     DBOS(config=dbos_config(settings.database_url))

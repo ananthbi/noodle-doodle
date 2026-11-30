@@ -459,8 +459,9 @@ CREATE TRIGGER case_signals_append_only BEFORE UPDATE OR DELETE ON case_signals
   FOR EACH ROW EXECUTE FUNCTION forbid_mutation();
 
 -- ---------------------------------------------------------------- appeals
--- Append-only. Opened by the worker when the policy engine declines on a legal prohibition (ADR-0001 D6); one
--- appeal per appealed decision. Open/decided is derived from analyst_decisions (mirrored on review_queue).
+-- Append-only. Opened by the worker on every decline, automated (legal prohibition, ADR-0001 D6) or analyst:
+-- each case is appealable once (Balaji 2026-11-30), decided by a senior_analyst who did not make the appealed
+-- decision. Open/decided is derived from analyst_decisions (mirrored on review_queue).
 CREATE TABLE appeals (
   id                   text        PRIMARY KEY
                        CHECK (id ~ '^apl_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'),

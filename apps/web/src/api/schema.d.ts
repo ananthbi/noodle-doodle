@@ -134,14 +134,15 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Add the merchant's details to the appeal of an automated decline.
-         * @description An automated decline (legal prohibition, ADR-0001 D6) opens a human-reviewed appeal automatically; the
-         *     merchant view shows it as `CaseView.appeal`. This endpoint adds the merchant's statement to that open
-         *     appeal (up to `AppealView.max_statements`, pinned pack `review.max_appeal_statements`). It never changes the
-         *     decision by itself: an analyst decides the appeal (`decideAppeal`).
+         * Add the merchant's details to the appeal of a decline.
+         * @description Every decline is appealable once (Balaji 2026-11-30): an automated decline (legal prohibition, ADR-0001
+         *     D6) or an analyst decline opens a human-reviewed appeal automatically, at most one per case; the merchant
+         *     view shows it as `CaseView.appeal`. This endpoint adds the merchant's statement to that open appeal (up to
+         *     `AppealView.max_statements`, pinned pack `review.max_appeal_statements`). It never changes the decision by
+         *     itself: a `senior_analyst` who did not make the appealed decision decides the appeal (`decideAppeal`).
          *
          *     Allowed only while the case has an open appeal; otherwise 409 `appeal_not_available` (no appeal on this
-         *     case, e.g. an analyst decline) or `appeal_closed` (already decided), and 409
+         *     case, e.g. not declined) or `appeal_closed` (already decided; an upheld appeal is final), and 409
          *     `appeal_statement_limit_reached` once the cap is reached. The session must be claimed (ADR-0010 N2,
          *     a statement may contain personal data): an unclaimed session gets 403 `claim_required`.
          *
@@ -206,7 +207,7 @@ export interface paths {
         /**
          * List open review items (T3 cases and appeals) with SLA age.
          * @description The tenant's open human work items (`review_queue` rows with `closed_at IS NULL`): T3 cases
-         *     (`kind=review`) and appeals of automated declines (`kind=appeal`). Tenant comes from the token. Ordered by
+         *     (`kind=review`) and appeals of declines (`kind=appeal`). Tenant comes from the token. Ordered by
          *     `due_at` ascending (most urgent first) unless `sort=opened_at`; keyset cursor pagination.
          *
          *     Filters combine with AND. `assignee`: `me`, `unassigned`, `any` (default) or an analyst subject id
@@ -377,12 +378,15 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Decide an appeal of an automated decline (uphold or overturn).
-         * @description Human decision on an open `kind=appeal` item (ADR-0001 D6). `senior_analyst` only, and the caller must be
-         *     the item's assignee. Validated against the pinned bundle like `decideReviewCase`.
+         * Decide an appeal of a decline (uphold or overturn).
+         * @description Human decision on an open `kind=appeal` item (ADR-0001 D6). The appealed decline may be automated or an
+         *     analyst's (Balaji 2026-11-30: every decline is appealable once). `senior_analyst` only, the caller must be
+         *     the item's assignee, and the caller must not be the analyst who made the appealed decision (403
+         *     `forbidden`). Validated against the pinned bundle like `decideReviewCase`.
          *
          *     - `uphold`: writes a `decisions` row with tier `DECLINE`, `decided_by_kind = analyst`, superseding the
-         *       automated decline, so the adverse outcome is owned by a person. Reason code from
+         *       appealed decline, so the final adverse outcome is owned by a second person. It is final: a case is
+         *       appealable once. Reason code from
          *       `review.reason_codes.appeal_uphold`; `note` required. Merchant copy: `appeal.upheld`.
          *     - `overturn`: writes a `T2_CONDITIONAL` decision superseding the decline, with the same limit and
          *       condition rules as an approval. Reason code from `review.reason_codes.appeal_overturn`. The workflow
@@ -604,7 +608,7 @@ export interface components {
         /** @description Policy bundle version (`<semver>+<hash[:12]>`). */
         BundleVersion: string;
         /**
-         * @description Human work item kind. `review` = a T3 case; `appeal` = an appeal of an automated decline.
+         * @description Human work item kind. `review` = a T3 case; `appeal` = an appeal of a decline (automated or analyst).
          * @enum {string}
          */
         ReviewKind: "review" | "appeal";
@@ -793,9 +797,11 @@ export interface components {
             completed_at?: components["schemas"]["Timestamp"] | null;
         };
         /**
-         * @description Merchant-facing appeal status. Copy comes from pack templates only (`decision.declined_legal` while open
-         *     with no statement, `appeal.received` after a statement, `appeal.upheld` / `appeal.overturned` when
-         *     decided). No reason codes, scores or analyst identity.
+         * @description Merchant-facing appeal status. Every decline, automated or analyst, is appealable once per case (Balaji
+         *     2026-11-30); a `senior_analyst` who did not make the appealed decision decides it. Copy comes from pack
+         *     templates only (the appealed decision's template, e.g. `decision.declined_legal`, while open with no
+         *     statement; `appeal.received` after a statement; `appeal.upheld` / `appeal.overturned` when decided). No
+         *     reason codes, scores or analyst identity.
          */
         AppealView: {
             id: components["schemas"]["AppealId"];
@@ -844,7 +850,7 @@ export interface components {
             decision?: components["schemas"]["DecisionView"] | null;
             integration?: components["schemas"]["IntegrationRecommendation"] | null;
             payment?: components["schemas"]["PaymentView"] | null;
-            /** @description The appeal of an automated decline, when one exists (M2). Absent or null otherwise. */
+            /** @description The appeal of a decline (automated or analyst), when one exists (M2). Absent or null otherwise. */
             appeal?: components["schemas"]["AppealView"] | null;
             live_at?: components["schemas"]["Timestamp"] | null;
             /** @description Time to first transaction (case creation to verified first payment), in seconds. */
@@ -1056,7 +1062,7 @@ export interface components {
              */
             type: "case.waitlisted";
         };
-        /** @description An automated decline opened a human-reviewed appeal; re-read the case for `appeal`. */
+        /** @description A decline (automated or analyst) opened a human-reviewed appeal; re-read the case for `appeal`. */
         AppealOpenedStreamEvent: components["schemas"]["StreamEventBase"] & {
             /** @constant */
             type?: "appeal.opened";

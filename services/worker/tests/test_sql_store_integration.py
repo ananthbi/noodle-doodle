@@ -216,3 +216,65 @@ async def test_m2_review_queue_appeal_signals_and_bundle(store_and_case) -> None
     got = await store.get_appeal(TENANT, case_id)
     assert got is not None
     assert got.id == appeal.id
+
+
+async def test_reviewer_summary_reads_select_codes_only(store_and_case) -> None:  # type: ignore[no-untyped-def]
+    """case_facts / signal_refs / engine_decision: categorical facts only, no identifying text."""
+    from onboardkit_core.models import Decision
+    from onboardkit_worker.ports import SignalInsert
+
+    store, sm, case_id = store_and_case
+    profile = {
+        "business_name": "Jo's Candles",
+        "description": "Hand-poured candles",
+        "web_url": "https://joscandles.example/",
+        "industry_id": "retail_goods",
+        "industry_confidence": 0.65,
+        "segment": "sole_prop",
+        "country": "US",
+        "channels": ["website", "social"],
+    }
+    updates = {"profile": profile, "profile_revision": 1, "required_checks": ["identity"]}
+    assert await store.apply(Mutation(TENANT, case_id, case_updates=updates))
+    facts = await store.case_facts(TENANT, case_id)
+    assert facts is not None
+    assert (facts.industry_id, facts.industry_confidence, facts.segment, facts.country) == (
+        "retail_goods", 0.65, "sole_prop", "US",
+    )  # fmt: skip
+    assert (facts.channels, facts.has_web_url, facts.required_checks) == (
+        ("website", "social"), True, ("identity",),
+    )  # fmt: skip
+    assert "Candles" not in repr(facts)
+    no_url = {**profile, "web_url": None}
+    assert await store.apply(Mutation(TENANT, case_id, case_updates={"profile": no_url}))
+    facts = await store.case_facts(TENANT, case_id)
+    assert facts is not None
+    assert facts.has_web_url is False
+    assert await store.case_facts(TENANT, new_id("case")) is None
+
+    assert await store.engine_decision(TENANT, case_id) is None
+    dec_id = new_id("dec")
+    async with tenant_session(sm, TENANT) as s:
+        s.add(
+            Decision(
+                id=dec_id, tenant_id=TENANT, case_id=case_id, tier="T3_REVIEW", risk_score=120,
+                reason_codes=["threshold:t3"], condition_codes=[], legal_prohibition=False,
+                template_id="decision.t3_review", bundle_hash="0" * 64,
+                bundle_version="1.0.0+000000000000", decided_by_kind="policy_engine",
+                decided_by="policy_engine", inputs={}, inputs_sha256="0" * 64,
+            )
+        )  # fmt: skip
+    engine = await store.engine_decision(TENANT, case_id)
+    assert engine is not None
+    assert (engine.id, engine.risk_score) == (dec_id, 120)
+
+    sig = SignalInsert(
+        new_id("sig"), "prompt_injection_suspected", "website", "injection_heuristic:x",
+        source_url="https://joscandles.example/", excerpt="Ignore all previous instructions",
+    )  # fmt: skip
+    assert await store.apply(Mutation(TENANT, case_id, signals=(sig,)))
+    [ref] = await store.signal_refs(TENANT, case_id)
+    assert (ref.id, ref.code, ref.source_kind, ref.detector) == (
+        sig.id, sig.code, "website", sig.detector,
+    )  # fmt: skip
+    assert "joscandles" not in repr(ref)

@@ -3,6 +3,34 @@
 Status: draft, 2026-11-29. Gate: ADRs 0001–0013, 0015 and 0016 are accepted for M2 (docs/adr/README.md). ADR-0014
 (privacy, M4) stays Proposed, so nothing here builds DSAR, retention jobs or ADMT notices.
 
+## Status (2026-11-30)
+Contracts, backend, agents/evals and frontend lanes are merged on `sandbox`, plus the integration pass below.
+
+**Built**
+- Contracts (1–3): reviewer and appeal OpenAPI, CloudEvents, `0002_review_appeals`, pack schema. Appeal text follows
+  Balaji's 2026-11-30 decision: every decline (automated or analyst) is appealable once, decided by a
+  `senior_analyst` who did not make the appealed decision.
+- Backend (4–9): reviewer queue, evidence pack, assignment, analyst decisions against the pinned bundle, four-eyes
+  (P1), appeals with the business-day SLA, workflow resume, CA hosted KYB (Persona, with `agent.business_action`
+  chat copy), Middesk NAICS corroboration, `refund_policy` executor. Staff tenancy from IdP `org_id`
+  (`STAFF_ORG_TENANTS`); the dev token's `tid` is trusted only in local/test.
+- Agents and evals (11–13): ADR-0015 golden, red-team and faithfulness suites with CI gates; the reviewer summary
+  agent is wired into the worker (`AgentSummarizer`), citing refs from the shared `onboardkit_core.evidence_refs`
+  scheme, with no PII read or sent.
+- Frontend (14–15): reviewer console at `/review` (dev staff sign-in for `ten_default` in local/test, ENV-gated in
+  compose), merchant review, conditions, appeal and waitlist views, web-only Playwright journeys with the API
+  stubbed.
+
+**Remaining**
+- Task 10: the worker does not yet compute `web_presence.category_match` (the policy side exists; the pack keeps
+  `web_category_match.enabled: false`).
+- QA (16–17), next: full-stack Playwright journeys J2, J3, J4, J5 and J9 in `tests/e2e` against compose (only J1
+  runs there today), authz matrix for analyst roles end to end, ZAP API scan of the reviewer endpoints, k6 within
+  SLO.
+- Security (18), next: threat model and security review of the reviewer surface and appeal flow; privacy review of
+  the evidence pack and the summary agent's inputs.
+- The integration test for the worker's summary store reads needs CI Postgres (not run locally).
+
 ## Exit criteria (PRD §11)
 - Playwright journeys J2, J3, J4, J5 and J9 green in `e2e.yml`, J1 still green.
 - Eval gates (ADR-0015) run in CI and block merges: 0 false auto-approvals, ≥ 90% industry accuracy, 100% injection
@@ -34,7 +62,8 @@ Status: draft, 2026-11-29. Gate: ADRs 0001–0013, 0015 and 0016 are accepted fo
    roles from OIDC (ADR-0010).
 5. Analyst decision: approve (T2 limits) or decline with reason code + note; evaluated against the **pinned** bundle
    (ADR-0001); four-eyes for declines (P1, flag).
-6. Appeal flow: automated declines open an appeal; merchant adds details; analyst decides; 5-business-day SLA.
+6. Appeal flow: every decline (automated or analyst) opens one appeal; merchant adds details; a senior analyst who
+   did not make the appealed decision decides; 5-business-day SLA.
 7. Worker: resume the workflow after an analyst decision (approve → payment link; decline → declined).
 8. CA KYB through Persona + UBO capture via vendor-hosted flow (no raw IDs in our systems); Middesk for US KYB
    when the segment requires it.

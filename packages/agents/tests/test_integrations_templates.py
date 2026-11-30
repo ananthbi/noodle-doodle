@@ -102,3 +102,11 @@ def test_agent_copy_is_static() -> None:
         assert agent_copy(tid)
     with pytest.raises(TemplateError):
         agent_copy("agent.free_text")
+
+
+def test_business_action_copy_is_plain_language() -> None:
+    text = agent_copy("agent.business_action")
+    assert "verify your business" in text
+    assert "secure link" in text
+    assert "{" not in text
+    assert "http" not in text

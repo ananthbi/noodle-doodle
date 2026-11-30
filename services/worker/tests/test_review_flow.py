@@ -8,6 +8,7 @@ import json
 from datetime import UTC, datetime
 from typing import Any
 
+from onboardkit_agents import agent_copy
 from onboardkit_core.constants import (
     TOPIC_APPEAL_DECIDED,
     TOPIC_KYC_UPDATED,
@@ -253,6 +254,11 @@ async def test_ca_corporation_kyb_via_hosted_persona_flow(world: Any) -> None:
     assert checks["business_registration"].vendor_ref is not None  # the KYB inquiry id
     action = [p for _, t, p in world.store.events if t == "check.action_required"]
     assert [a["check"] for a in action] == ["identity", "business_registration"]
+    # Each hosted flow gets template chat copy (FR-1.7), the KYB one included.
+    sent = [p["template_id"] for _, t, p in world.store.events if t == "agent.message"]
+    assert sent.index("agent.identity_action") < sent.index("agent.business_action")
+    bodies = [b for r, b, tid in world.store.messages[CASE] if tid == "agent.business_action"]
+    assert bodies == [agent_copy("agent.business_action")]
 
 
 async def test_ca_kyb_without_provider_fails_closed(world: Any) -> None:

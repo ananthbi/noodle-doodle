@@ -28,18 +28,26 @@ export type DevRole = (typeof DEV_ROLE_OPTIONS)[number];
 /** Analyst subject ids are pseudonymous IdP subjects: no `@`, so an email can never be typed in here. */
 export const DEV_SUBJECT_PATTERN = /^[A-Za-z0-9|._:-]{1,200}$/;
 
+/**
+ * Tenant the dev token is scoped to. Staff tenancy normally comes from the IdP organization (`org_id`, mapped
+ * server-side by the API's STAFF_ORG_TENANTS); the dev issuer's `tenant_id` (a `tid` claim) stands in for it and the
+ * API trusts that claim only when its ENV is local|test. Must match the API's `DevTokenRequest.tenant_id` pattern.
+ */
+export const DEV_STAFF_TENANT_ID = "ten_default";
+
 export async function fetchDevStaffToken(
   apiBaseUrl: string,
   subject: string,
   role: DevRole,
   fetchImpl: typeof fetch = fetch,
+  tenantId: string = DEV_STAFF_TENANT_ID,
 ): Promise<string> {
   let response: Response;
   try {
     response = await fetchImpl(`${apiBaseUrl}/dev-oidc/token`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "Idempotency-Key": newIdempotencyKey() },
-      body: JSON.stringify({ sub: subject, roles: [role] }),
+      body: JSON.stringify({ sub: subject, roles: [role], tenant_id: tenantId }),
       credentials: "omit",
       cache: "no-store",
     });

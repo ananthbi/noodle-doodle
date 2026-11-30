@@ -203,6 +203,9 @@ services:
     environment:
       <<: *core-env
       OTEL_SERVICE_NAME: api
+      # Staff tenancy (ADR-0010): STAFF_ORG_TENANTS maps IdP `org_id` -> tenant (JSON, e.g.
+      # {"org_abc123": "ten_default"}). Deliberately unset here (an empty value fails settings parsing): the dev
+      # issuer's `tid` claim, which the web dev sign-in sets to ten_default, is trusted only in ENV=local|test.
       VAULT_API_SECRET: ${VAULT_API_SECRET:-dev-vault-api-secret-change-me-000000000000}
       # BYPASSRLS login used only by /v1/admin/tenants (list and create are written to platform_audit_log).
       PLATFORM_DATABASE_URL: postgresql+asyncpg://onboardkit_platform:${ONBOARDKIT_PLATFORM_PASSWORD:-localdev-platform-not-a-secret}@postgres:5432/onboardkit
@@ -256,6 +259,8 @@ services:
       - /tmp
       - /app/.next/cache:uid=1000,gid=1000
     environment:
+      # Runtime ENV gate for the dev-only staff sign-in on /review (apps/web/README.md): local|test only.
+      ENV: ${ENV:-local}
       # Browser-facing API origin, read per request by apps/web/src/lib/config.ts (also used in the CSP).
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
     ports:
