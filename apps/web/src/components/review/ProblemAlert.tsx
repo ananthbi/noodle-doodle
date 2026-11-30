@@ -2,7 +2,7 @@
 
 import { forwardRef } from "react";
 import type { ApiError } from "@/api/client";
-import { t } from "@/i18n/messages";
+import { tr } from "@/i18n/reviewMessages";
 import { problemMessageKey } from "@/lib/review";
 
 interface Props {
@@ -28,13 +28,13 @@ export const ProblemAlert = forwardRef<HTMLDivElement, Props>(function ProblemAl
       data-testid={testId}
       data-problem-code={error.code}
     >
-      <p className="font-semibold">{t(problemMessageKey(error.code))}</p>
+      <p className="font-semibold">{tr(problemMessageKey(error.code))}</p>
       <p className="mt-1 text-sm">
-        {t("review.problem.code")} <code className="font-mono">{error.code}</code>
+        {tr("review.problem.code")} <code className="font-mono">{error.code}</code>
         {error.traceId ? (
           <>
             {" · "}
-            {t("review.problem.trace")} <code className="font-mono">{error.traceId}</code>
+            {tr("review.problem.trace")} <code className="font-mono">{error.traceId}</code>
           </>
         ) : null}
       </p>

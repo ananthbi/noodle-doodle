@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { ReviewCaseEvidence, ReviewSignal, ReviewerSummary } from "@/api/types";
 import { t, tDynamic } from "@/i18n/messages";
+import { tr } from "@/i18n/reviewMessages";
 import { formatMoney } from "@/lib/format";
 import { evidenceAnchorId, formatTimestamp, humanizeCode } from "@/lib/review";
 import { badge, badgeTone, card, heading, linkText, tableCell, tableHead } from "../ui";
@@ -66,7 +67,7 @@ function Code({ children }: { children: ReactNode }) {
 export function ProfileSection({ pack }: { pack: ReviewCaseEvidence }) {
   const p = pack.profile;
   return (
-    <Section id="evidence-profile" title={t("review.evidence.profile")} testId="evidence-profile" anchor={p.evidence_ref}>
+    <Section id="evidence-profile" title={tr("review.evidence.profile")} testId="evidence-profile" anchor={p.evidence_ref}>
       <dl className="mt-2">
         <Fact label={t("profile.businessName")} testId="evidence-profile-business_name">
           {p.business_name ?? notSet()}
@@ -74,8 +75,8 @@ export function ProfileSection({ pack }: { pack: ReviewCaseEvidence }) {
         <Fact label={t("profile.industry")} testId="evidence-profile-industry">
           {p.industry_id ? tDynamic(`industry.${p.industry_id}`, "industry._unknown") : notSet()}{" "}
           <span className="text-sm text-stone-700">
-            {t("review.evidence.confidence", { value: Math.round(p.industry_confidence * 100) })}
-            {p.industry_merchant_chosen ? ` · ${t("review.evidence.merchantChosen")}` : ""}
+            {tr("review.evidence.confidence", { value: Math.round(p.industry_confidence * 100) })}
+            {p.industry_merchant_chosen ? ` · ${tr("review.evidence.merchantChosen")}` : ""}
           </span>
         </Fact>
         <Fact label={t("profile.segment")}>{p.segment ? tDynamic(`segment.${p.segment}`, "industry._unknown") : notSet()}</Fact>
@@ -87,12 +88,12 @@ export function ProfileSection({ pack }: { pack: ReviewCaseEvidence }) {
           {p.web_url ? <Code>{p.web_url}</Code> : notSet()}
         </Fact>
         <Fact label={t("profile.volume")}>{p.expected_monthly_volume ? formatMoney(p.expected_monthly_volume) : notSet()}</Fact>
-        <Fact label={t("review.evidence.confirmedRevision")}>{p.confirmed_revision ?? notSet()}</Fact>
+        <Fact label={tr("review.evidence.confirmedRevision")}>{p.confirmed_revision ?? notSet()}</Fact>
       </dl>
       {p.description ? (
         <div className="mt-3">
           <h3 className="font-medium text-stone-900">{t("profile.description")}</h3>
-          <UntrustedText text={p.description} source={t("review.untrusted.sourceMerchant")} testId="evidence-profile-description" />
+          <UntrustedText text={p.description} source={tr("review.untrusted.sourceMerchant")} testId="evidence-profile-description" />
         </div>
       ) : null}
     </Section>
@@ -101,19 +102,19 @@ export function ProfileSection({ pack }: { pack: ReviewCaseEvidence }) {
 
 export function ChecksSection({ pack }: { pack: ReviewCaseEvidence }) {
   return (
-    <Section id="evidence-checks" title={t("review.evidence.checks")} testId="evidence-checks">
+    <Section id="evidence-checks" title={tr("review.evidence.checks")} testId="evidence-checks">
       {pack.checks.length === 0 ? (
-        <p className="mt-2 text-stone-900">{t("review.evidence.none")}</p>
+        <p className="mt-2 text-stone-900">{tr("review.evidence.none")}</p>
       ) : (
         <div className="mt-3 overflow-x-auto">
           <table className="w-full border-collapse">
-            <caption className="sr-only">{t("review.evidence.checks")}</caption>
+            <caption className="sr-only">{tr("review.evidence.checks")}</caption>
             <thead>
               <tr>
-                <th scope="col" className={tableHead}>{t("review.evidence.colCheck")}</th>
-                <th scope="col" className={tableHead}>{t("review.evidence.colResult")}</th>
-                <th scope="col" className={tableHead}>{t("review.evidence.colVendor")}</th>
-                <th scope="col" className={tableHead}>{t("review.evidence.colDetails")}</th>
+                <th scope="col" className={tableHead}>{tr("review.evidence.colCheck")}</th>
+                <th scope="col" className={tableHead}>{tr("review.evidence.colResult")}</th>
+                <th scope="col" className={tableHead}>{tr("review.evidence.colVendor")}</th>
+                <th scope="col" className={tableHead}>{tr("review.evidence.colDetails")}</th>
               </tr>
             </thead>
             <tbody>
@@ -128,7 +129,7 @@ export function ChecksSection({ pack }: { pack: ReviewCaseEvidence }) {
                   <th scope="row" className={`${tableCell} font-medium`}>
                     {tDynamic(`checks.name.${c.check}`, "checks.name.other")}
                     <span className="block text-xs font-normal text-stone-700">
-                      <Code>{c.check}</Code> · {t("review.evidence.attempt", { n: c.attempt })}
+                      <Code>{c.check}</Code> · {tr("review.evidence.attempt", { n: c.attempt })}
                     </span>
                   </th>
                   <td className={tableCell}>
@@ -139,34 +140,34 @@ export function ChecksSection({ pack }: { pack: ReviewCaseEvidence }) {
                     {c.provider ? <span className="block">{c.provider}{c.vendor_mode ? ` (${c.vendor_mode})` : ""}</span> : notSet()}
                     {c.vendor_ref ? (
                       <span className="block text-xs" data-testid="evidence-check-vendor-ref">
-                        {t("review.evidence.vendorRef")} <Code>{c.vendor_ref}</Code>
+                        {tr("review.evidence.vendorRef")} <Code>{c.vendor_ref}</Code>
                       </span>
                     ) : null}
                   </td>
                   <td className={tableCell}>
                     <ul className="space-y-0.5 text-xs">
                       {c.match_score !== null && c.match_score !== undefined ? (
-                        <li>{t("review.evidence.matchScore", { value: c.match_score.toFixed(2) })}</li>
+                        <li>{tr("review.evidence.matchScore", { value: c.match_score.toFixed(2) })}</li>
                       ) : null}
                       {c.secondary_attribute_match !== null && c.secondary_attribute_match !== undefined ? (
                         <li>
-                          {t("review.evidence.secondaryMatch")}{" "}
-                          {c.secondary_attribute_match ? t("review.yes") : t("review.no")}
+                          {tr("review.evidence.secondaryMatch")}{" "}
+                          {c.secondary_attribute_match ? tr("review.yes") : tr("review.no")}
                         </li>
                       ) : null}
                       {c.category_match ? (
                         <li data-testid="evidence-check-category-match">
-                          {t("review.evidence.categoryMatch")} {humanizeCode(c.category_match)}
+                          {tr("review.evidence.categoryMatch")} {humanizeCode(c.category_match)}
                         </li>
                       ) : null}
                       {c.reason_code ? (
                         <li>
-                          {t("review.evidence.reason")} <Code>{c.reason_code}</Code>
+                          {tr("review.evidence.reason")} <Code>{c.reason_code}</Code>
                         </li>
                       ) : null}
                       {c.error_code ? (
                         <li>
-                          {t("review.evidence.error")} <Code>{c.error_code}</Code>
+                          {tr("review.evidence.error")} <Code>{c.error_code}</Code>
                         </li>
                       ) : null}
                     </ul>
@@ -201,22 +202,22 @@ function SignalItem({ signal }: { signal: ReviewSignal }) {
     >
       <p className="font-medium text-stone-900">
         {injection ? (
-          <span className={`${badge} ${badgeTone.warn} mr-2`}>{t("review.queue.injectionChip")}</span>
+          <span className={`${badge} ${badgeTone.warn} mr-2`}>{tr("review.queue.injectionChip")}</span>
         ) : null}
         {humanizeCode(signal.code)} <span className="text-sm font-normal text-stone-700">(<Code>{signal.code}</Code>)</span>
       </p>
       <p className="mt-1 text-sm text-stone-800">
-        {t("review.evidence.signalSource", { kind: humanizeCode(signal.source_kind), detector: signal.detector })} ·{" "}
+        {tr("review.evidence.signalSource", { kind: humanizeCode(signal.source_kind), detector: signal.detector })} ·{" "}
         {formatTimestamp(signal.detected_at)}
       </p>
       {signal.source_ref ? (
         <p className="mt-1 text-sm text-stone-800">
-          {t("review.evidence.sourceRef")} <Code>{signal.source_ref}</Code>
+          {tr("review.evidence.sourceRef")} <Code>{signal.source_ref}</Code>
         </p>
       ) : null}
       {signal.source_url ? (
         <p className="mt-1 text-sm text-stone-800" data-testid="evidence-signal-url">
-          {t("review.evidence.sourceUrl")} <Code>{signal.source_url}</Code>
+          {tr("review.evidence.sourceUrl")} <Code>{signal.source_url}</Code>
         </p>
       ) : null}
       {signal.untrusted_excerpt ? (
@@ -229,7 +230,7 @@ function SignalItem({ signal }: { signal: ReviewSignal }) {
       ) : null}
       {injection ? (
         <p className="mt-2 text-sm font-medium text-stone-900" data-testid="signal-injection-note">
-          {t("review.evidence.injectionNote")}
+          {tr("review.evidence.injectionNote")}
         </p>
       ) : null}
     </li>
@@ -238,9 +239,9 @@ function SignalItem({ signal }: { signal: ReviewSignal }) {
 
 export function SignalsSection({ pack }: { pack: ReviewCaseEvidence }) {
   return (
-    <Section id="evidence-signals" title={t("review.evidence.signals")} testId="evidence-signals">
+    <Section id="evidence-signals" title={tr("review.evidence.signals")} testId="evidence-signals">
       {pack.signals.length === 0 ? (
-        <p className="mt-2 text-stone-900">{t("review.evidence.none")}</p>
+        <p className="mt-2 text-stone-900">{tr("review.evidence.none")}</p>
       ) : (
         <ul className="mt-3 space-y-3">
           {pack.signals.map((s) => (
@@ -257,23 +258,23 @@ export function RiskSection({ pack }: { pack: ReviewCaseEvidence }) {
   return (
     <Section
       id="evidence-risk"
-      title={t("review.evidence.risk")}
+      title={tr("review.evidence.risk")}
       testId="evidence-risk"
       {...(risk ? { anchor: risk.evidence_ref } : {})}
     >
       {!risk ? (
-        <p className="mt-2 text-stone-900">{t("review.evidence.none")}</p>
+        <p className="mt-2 text-stone-900">{tr("review.evidence.none")}</p>
       ) : (
         <>
           <dl className="mt-2">
-            <Fact label={t("review.evidence.score")} testId="evidence-risk-score">
+            <Fact label={tr("review.evidence.score")} testId="evidence-risk-score">
               {risk.risk_score}
             </Fact>
-            <Fact label={t("review.evidence.tier")} testId="evidence-risk-tier">
+            <Fact label={tr("review.evidence.tier")} testId="evidence-risk-tier">
               {humanizeCode(risk.tier)}
             </Fact>
-            <Fact label={t("review.evidence.thresholds")}>
-              {t("review.evidence.thresholdValues", {
+            <Fact label={tr("review.evidence.thresholds")}>
+              {tr("review.evidence.thresholdValues", {
                 auto: risk.thresholds.auto_approve_max,
                 conditional: risk.thresholds.conditional_max,
               })}
@@ -281,11 +282,11 @@ export function RiskSection({ pack }: { pack: ReviewCaseEvidence }) {
           </dl>
           {risk.items.length > 0 ? (
             <table className="mt-3 w-full border-collapse">
-              <caption className="sr-only">{t("review.evidence.riskItems")}</caption>
+              <caption className="sr-only">{tr("review.evidence.riskItems")}</caption>
               <thead>
                 <tr>
-                  <th scope="col" className={tableHead}>{t("review.evidence.colFactor")}</th>
-                  <th scope="col" className={`${tableHead} text-right`}>{t("review.evidence.colPoints")}</th>
+                  <th scope="col" className={tableHead}>{tr("review.evidence.colFactor")}</th>
+                  <th scope="col" className={`${tableHead} text-right`}>{tr("review.evidence.colPoints")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -302,7 +303,7 @@ export function RiskSection({ pack }: { pack: ReviewCaseEvidence }) {
           ) : null}
           {risk.reason_codes.length > 0 ? (
             <p className="mt-3 text-sm text-stone-900">
-              {t("review.evidence.reasonCodes")}{" "}
+              {tr("review.evidence.reasonCodes")}{" "}
               {risk.reason_codes.map((code, index) => (
                 <span key={code}>
                   {index > 0 ? ", " : ""}
@@ -320,21 +321,21 @@ export function RiskSection({ pack }: { pack: ReviewCaseEvidence }) {
 export function PolicySection({ pack }: { pack: ReviewCaseEvidence }) {
   const policy = pack.policy;
   return (
-    <Section id="evidence-policy" title={t("review.evidence.policy")} testId="evidence-policy" anchor={policy.evidence_ref}>
+    <Section id="evidence-policy" title={tr("review.evidence.policy")} testId="evidence-policy" anchor={policy.evidence_ref}>
       <dl className="mt-2">
-        <Fact label={t("review.evidence.bundleVersion")} testId="evidence-policy-version">
+        <Fact label={tr("review.evidence.bundleVersion")} testId="evidence-policy-version">
           <Code>{policy.bundle_version}</Code>
         </Fact>
-        <Fact label={t("review.evidence.bundleHash")}>
+        <Fact label={tr("review.evidence.bundleHash")}>
           <Code>{policy.bundle_hash}</Code>
         </Fact>
-        <Fact label={t("review.evidence.pinnedAt")}>{policy.pinned_at ? formatTimestamp(policy.pinned_at) : notSet()}</Fact>
-        <Fact label={t("review.evidence.requiredChecks")}>
+        <Fact label={tr("review.evidence.pinnedAt")}>{policy.pinned_at ? formatTimestamp(policy.pinned_at) : notSet()}</Fact>
+        <Fact label={tr("review.evidence.requiredChecks")}>
           {policy.required_checks.map((c) => tDynamic(`checks.name.${c}`, "checks.name.other")).join(", ") || notSet()}
         </Fact>
-        <Fact label={t("review.evidence.reviewSla")}>{t("review.evidence.hours", { n: policy.review_sla_hours })}</Fact>
-        <Fact label={t("review.evidence.appealSla")}>
-          {t("review.evidence.businessDays", { n: policy.appeal_sla_business_days })}
+        <Fact label={tr("review.evidence.reviewSla")}>{tr("review.evidence.hours", { n: policy.review_sla_hours })}</Fact>
+        <Fact label={tr("review.evidence.appealSla")}>
+          {tr("review.evidence.businessDays", { n: policy.appeal_sla_business_days })}
         </Fact>
       </dl>
     </Section>
@@ -343,9 +344,9 @@ export function PolicySection({ pack }: { pack: ReviewCaseEvidence }) {
 
 export function DecisionsSection({ pack }: { pack: ReviewCaseEvidence }) {
   return (
-    <Section id="evidence-decisions" title={t("review.evidence.decisions")} testId="evidence-decisions">
+    <Section id="evidence-decisions" title={tr("review.evidence.decisions")} testId="evidence-decisions">
       {pack.decisions.length === 0 ? (
-        <p className="mt-2 text-stone-900">{t("review.evidence.none")}</p>
+        <p className="mt-2 text-stone-900">{tr("review.evidence.none")}</p>
       ) : (
         <ol className="mt-3 space-y-2">
           {pack.decisions.map((d) => (
@@ -361,9 +362,9 @@ export function DecisionsSection({ pack }: { pack: ReviewCaseEvidence }) {
               <p className="font-medium">
                 {humanizeCode(d.tier)} ·{" "}
                 {d.decided_by_kind === "analyst"
-                  ? t("review.evidence.byAnalyst", { subject: d.decided_by })
-                  : t("review.evidence.byEngine")}
-                {d.legal_prohibition ? ` · ${t("review.evidence.legalProhibition")}` : ""}
+                  ? tr("review.evidence.byAnalyst", { subject: d.decided_by })
+                  : tr("review.evidence.byEngine")}
+                {d.legal_prohibition ? ` · ${tr("review.evidence.legalProhibition")}` : ""}
               </p>
               <p className="mt-1 text-stone-800">
                 {formatTimestamp(d.created_at)} · <Code>{d.bundle_version}</Code>
@@ -371,7 +372,7 @@ export function DecisionsSection({ pack }: { pack: ReviewCaseEvidence }) {
               </p>
               {d.reason_codes.length > 0 ? (
                 <p className="mt-1">
-                  {t("review.evidence.reasonCodes")} <Code>{d.reason_codes.join(", ")}</Code>
+                  {tr("review.evidence.reasonCodes")} <Code>{d.reason_codes.join(", ")}</Code>
                 </p>
               ) : null}
               {d.condition_codes.length > 0 ? (
@@ -391,22 +392,22 @@ export function AppealSection({ pack }: { pack: ReviewCaseEvidence }) {
   const appeal = pack.appeal;
   if (!appeal) return null;
   return (
-    <Section id="evidence-appeal" title={t("review.evidence.appeal")} testId="evidence-appeal">
+    <Section id="evidence-appeal" title={tr("review.evidence.appeal")} testId="evidence-appeal">
       <dl className="mt-2">
-        <Fact label={t("review.evidence.appealStatus")} testId="evidence-appeal-status">
+        <Fact label={tr("review.evidence.appealStatus")} testId="evidence-appeal-status">
           {humanizeCode(appeal.status)}
           {appeal.outcome ? ` · ${humanizeCode(appeal.outcome)}` : ""}
         </Fact>
-        <Fact label={t("review.evidence.appealOpened")}>{formatTimestamp(appeal.opened_at)}</Fact>
-        <Fact label={t("review.evidence.appealDue")}>{formatTimestamp(appeal.due_at)}</Fact>
-        <Fact label={t("review.evidence.appealedDecision")}>
+        <Fact label={tr("review.evidence.appealOpened")}>{formatTimestamp(appeal.opened_at)}</Fact>
+        <Fact label={tr("review.evidence.appealDue")}>{formatTimestamp(appeal.due_at)}</Fact>
+        <Fact label={tr("review.evidence.appealedDecision")}>
           <Code>{appeal.appealed_decision_id}</Code>
         </Fact>
       </dl>
-      <h3 className="mt-3 font-medium text-stone-900">{t("review.evidence.statements")}</h3>
+      <h3 className="mt-3 font-medium text-stone-900">{tr("review.evidence.statements")}</h3>
       {appeal.statements.length === 0 ? (
         <p className="mt-1 text-stone-900" data-testid="evidence-appeal-no-statements">
-          {t("review.evidence.noStatements")}
+          {tr("review.evidence.noStatements")}
         </p>
       ) : (
         <ol className="mt-1 space-y-3">
@@ -414,7 +415,7 @@ export function AppealSection({ pack }: { pack: ReviewCaseEvidence }) {
             <li key={s.id} id={evidenceAnchorId(s.evidence_ref)} tabIndex={-1} data-testid="appeal-statement">
               <UntrustedText
                 text={s.text}
-                source={t("review.untrusted.sourceStatement", { when: formatTimestamp(s.submitted_at) })}
+                source={tr("review.untrusted.sourceStatement", { when: formatTimestamp(s.submitted_at) })}
                 testId="appeal-statement-text"
               />
             </li>
@@ -428,21 +429,21 @@ export function AppealSection({ pack }: { pack: ReviewCaseEvidence }) {
 export function AuditSection({ pack }: { pack: ReviewCaseEvidence }) {
   const trail = pack.audit_trail;
   return (
-    <Section id="evidence-audit" title={t("review.evidence.audit")} testId="evidence-audit">
+    <Section id="evidence-audit" title={tr("review.evidence.audit")} testId="evidence-audit">
       <details className="mt-2">
         <summary className={`${linkText} cursor-pointer`} data-testid="evidence-audit-toggle">
-          {t("review.evidence.auditToggle", { count: trail.entries.length, total: trail.total })}
+          {tr("review.evidence.auditToggle", { count: trail.entries.length, total: trail.total })}
         </summary>
         <div className="mt-3 overflow-x-auto">
           <table className="w-full border-collapse">
-            <caption className="sr-only">{t("review.evidence.audit")}</caption>
+            <caption className="sr-only">{tr("review.evidence.audit")}</caption>
             <thead>
               <tr>
                 <th scope="col" className={tableHead}>#</th>
-                <th scope="col" className={tableHead}>{t("review.evidence.colWhen")}</th>
-                <th scope="col" className={tableHead}>{t("review.evidence.colActor")}</th>
-                <th scope="col" className={tableHead}>{t("review.evidence.colAction")}</th>
-                <th scope="col" className={tableHead}>{t("review.evidence.colObject")}</th>
+                <th scope="col" className={tableHead}>{tr("review.evidence.colWhen")}</th>
+                <th scope="col" className={tableHead}>{tr("review.evidence.colActor")}</th>
+                <th scope="col" className={tableHead}>{tr("review.evidence.colAction")}</th>
+                <th scope="col" className={tableHead}>{tr("review.evidence.colObject")}</th>
               </tr>
             </thead>
             <tbody>
@@ -464,7 +465,7 @@ export function AuditSection({ pack }: { pack: ReviewCaseEvidence }) {
             </tbody>
           </table>
         </div>
-        {trail.truncated ? <p className="mt-2 text-sm text-stone-800">{t("review.evidence.auditTruncated")}</p> : null}
+        {trail.truncated ? <p className="mt-2 text-sm text-stone-800">{tr("review.evidence.auditTruncated")}</p> : null}
       </details>
     </Section>
   );
@@ -484,20 +485,20 @@ export function AdvisorySummary({ summary, refs }: { summary: ReviewerSummary; r
     >
       <h2 id="advisory-heading" className={heading}>
         <span className={`${badge} ${badgeTone.info} mr-2`} data-testid="advisory-label">
-          {t("review.advisory.badge")}
+          {tr("review.advisory.badge")}
         </span>
-        {t("review.advisory.heading")}
+        {tr("review.advisory.heading")}
       </h2>
-      <p className="mt-2 text-sm text-stone-900">{t("review.advisory.disclaimer")}</p>
+      <p className="mt-2 text-sm text-stone-900">{tr("review.advisory.disclaimer")}</p>
       {summary.claims.length === 0 ? (
-        <p className="mt-2 text-stone-900">{t("review.advisory.noClaims")}</p>
+        <p className="mt-2 text-stone-900">{tr("review.advisory.noClaims")}</p>
       ) : (
         <ul className="mt-3 space-y-2">
           {summary.claims.map((claim, index) => (
             <li key={index} className="text-stone-900" data-testid="advisory-claim">
               <span className="whitespace-pre-wrap">{claim.text}</span>{" "}
               <span className="text-sm">
-                {t("review.advisory.cites")}{" "}
+                {tr("review.advisory.cites")}{" "}
                 {claim.citations.map((ref, i) => (
                   <span key={`${ref}-${i}`}>
                     {i > 0 ? ", " : ""}
@@ -507,7 +508,7 @@ export function AdvisorySummary({ summary, refs }: { summary: ReviewerSummary; r
                       </a>
                     ) : (
                       <span data-testid="advisory-citation" data-ref={ref} data-resolved="false">
-                        {ref} ({t("review.advisory.unresolved")})
+                        {ref} ({tr("review.advisory.unresolved")})
                       </span>
                     )}
                   </span>
@@ -518,13 +519,13 @@ export function AdvisorySummary({ summary, refs }: { summary: ReviewerSummary; r
         </ul>
       )}
       <p className="mt-3 text-xs text-stone-800">
-        {t("review.advisory.meta", {
+        {tr("review.advisory.meta", {
           generator: summary.generator,
           model: summary.model ?? "-",
           prompt: summary.prompt_version,
           when: formatTimestamp(summary.generated_at),
         })}
-        {summary.dropped_claims > 0 ? ` ${t("review.advisory.dropped", { count: summary.dropped_claims })}` : ""}
+        {summary.dropped_claims > 0 ? ` ${tr("review.advisory.dropped", { count: summary.dropped_claims })}` : ""}
       </p>
     </section>
   );

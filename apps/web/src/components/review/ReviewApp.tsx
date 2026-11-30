@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createReviewClient } from "@/api/client";
-import { t } from "@/i18n/messages";
+import { tr } from "@/i18n/reviewMessages";
 import type { QueueFilters } from "@/lib/review";
 import {
   clearStaffSession,
@@ -59,7 +59,7 @@ export function ReviewApp({ apiBaseUrl, devLogin, view }: Props) {
     if (!session) return false;
     tokenRef.current = session.token;
     setAuth({ phase: "signedIn", session });
-    setAnnouncement(t("review.signIn.signedInAs", { subject: session.subject }));
+    setAnnouncement(tr("review.signIn.signedInAs", { subject: session.subject }));
     return true;
   }, []);
 
@@ -81,7 +81,7 @@ export function ReviewApp({ apiBaseUrl, devLogin, view }: Props) {
 
       {auth.phase === "checking" ? (
         <p role="status" className="text-stone-800" data-testid="review-loading">
-          {t("review.loading")}
+          {tr("review.loading")}
         </p>
       ) : null}
 
@@ -98,19 +98,19 @@ export function ReviewApp({ apiBaseUrl, devLogin, view }: Props) {
             data-roles={context.session.roles.join(" ")}
           >
             <p className="text-sm text-stone-900">
-              {t("review.signIn.signedInAs", { subject: context.session.subject })}{" "}
+              {tr("review.signIn.signedInAs", { subject: context.session.subject })}{" "}
               <span className="text-stone-700">
                 (
                 {context.session.roles.includes("senior_analyst")
-                  ? t("review.role.senior_analyst")
+                  ? tr("review.role.senior_analyst")
                   : context.session.roles.includes("analyst")
-                    ? t("review.role.analyst")
-                    : t("review.role.none")}
+                    ? tr("review.role.analyst")
+                    : tr("review.role.none")}
                 )
               </span>
             </p>
             <button type="button" className={secondaryButton} onClick={() => signOut(false)} data-testid="staff-signout">
-              {t("review.signIn.signOut")}
+              {tr("review.signIn.signOut")}
             </button>
           </div>
           {isReviewer(context.session) ? (
@@ -123,7 +123,7 @@ export function ReviewApp({ apiBaseUrl, devLogin, view }: Props) {
             </ReviewContext.Provider>
           ) : (
             <p role="alert" className="text-stone-900" data-testid="staff-no-role">
-              {t("review.signIn.noRole")}
+              {tr("review.signIn.noRole")}
             </p>
           )}
         </>

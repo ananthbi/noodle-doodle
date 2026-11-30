@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError, newIdempotencyKey } from "@/api/client";
 import type { AppealDecisionRequest, ApprovalOptions, ReviewCaseEvidence, ReviewDecisionRequest, SummaryAgreement } from "@/api/types";
-import { t, type MessageKey } from "@/i18n/messages";
+import { tr, type ReviewMessageKey } from "@/i18n/reviewMessages";
 import { formatMoney, fromMinorUnits } from "@/lib/format";
 import { NOTE_MAX, humanizeCode, validateApproval, validateNote, type ApprovalPayload, type FormError } from "@/lib/review";
 import { errorText, heading, hint, input, label, linkText, primaryButton, secondaryButton } from "../ui";
@@ -18,7 +18,7 @@ const OUTCOMES: Record<DecisionMode, readonly Outcome[]> = {
   appeal: ["overturn", "uphold"],
 };
 
-const OUTCOME_LABEL: Record<Outcome, MessageKey> = {
+const OUTCOME_LABEL: Record<Outcome, ReviewMessageKey> = {
   approve: "review.form.outcome.approve",
   decline: "review.form.outcome.decline",
   overturn: "review.form.outcome.overturn",
@@ -193,12 +193,12 @@ export function DecisionForm({ mode, pack, options, onDone, onReload }: Props) {
         const result = await client.decide(pack.case.id, request.body as ReviewDecisionRequest, request.key);
         onDone(
           result.status === "awaiting_second_approval"
-            ? t("review.form.resultProposed")
-            : t("review.form.resultDecided", { status: humanizeCode(result.case_status) }),
+            ? tr("review.form.resultProposed")
+            : tr("review.form.resultDecided", { status: humanizeCode(result.case_status) }),
         );
       } else {
         const result = await client.decideAppeal(pack.case.id, request.body as AppealDecisionRequest, request.key);
-        onDone(t(result.outcome === "overturned" ? "review.form.resultOverturned" : "review.form.resultUpheld"));
+        onDone(tr(result.outcome === "overturned" ? "review.form.resultOverturned" : "review.form.resultUpheld"));
       }
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
@@ -226,7 +226,7 @@ export function DecisionForm({ mode, pack, options, onDone, onReload }: Props) {
   return (
     <section aria-labelledby="decision-form-heading" data-testid="decision-form" data-mode={mode} data-step={step}>
       <h2 id="decision-form-heading" ref={formHeadingRef} tabIndex={-1} className={heading}>
-        {t(mode === "review" ? "review.form.heading" : "review.form.appealHeading")}
+        {tr(mode === "review" ? "review.form.heading" : "review.form.appealHeading")}
       </h2>
 
       {apiError ? (
@@ -234,7 +234,7 @@ export function DecisionForm({ mode, pack, options, onDone, onReload }: Props) {
           <ProblemAlert ref={problemRef} error={apiError} testId="decision-problem" />
           {conflict ? (
             <button type="button" className={secondaryButton} onClick={onReload} data-testid="decision-reload">
-              {t("review.reloadCase")}
+              {tr("review.reloadCase")}
             </button>
           ) : null}
         </div>
@@ -243,24 +243,24 @@ export function DecisionForm({ mode, pack, options, onDone, onReload }: Props) {
       {step === "confirm" && request && outcome ? (
         <div className="mt-3 space-y-3" data-testid="decision-confirm-step">
           <h3 ref={confirmHeadingRef} tabIndex={-1} className="font-semibold text-stone-900 focus:outline-none">
-            {t("review.form.confirmHeading")}
+            {tr("review.form.confirmHeading")}
           </h3>
           <dl className="text-sm text-stone-900">
             <div>
-              <dt className="inline font-medium">{t("review.form.outcomeLegend")}: </dt>
+              <dt className="inline font-medium">{tr("review.form.outcomeLegend")}: </dt>
               <dd className="inline" data-testid="decision-confirm-outcome">
-                {t(OUTCOME_LABEL[outcome])}
+                {tr(OUTCOME_LABEL[outcome])}
               </dd>
             </div>
             <div>
-              <dt className="inline font-medium">{t("review.form.reasonLabel")}: </dt>
+              <dt className="inline font-medium">{tr("review.form.reasonLabel")}: </dt>
               <dd className="inline">
                 <code className="font-mono">{reason}</code>
               </dd>
             </div>
             {grants ? (
               <div>
-                <dt className="inline font-medium">{t("review.form.limitLabel")}: </dt>
+                <dt className="inline font-medium">{tr("review.form.limitLabel")}: </dt>
                 <dd className="inline" data-testid="decision-confirm-limit">
                   {"monthly_limit" in request.body && request.body.monthly_limit
                     ? formatMoney(request.body.monthly_limit)
@@ -271,10 +271,10 @@ export function DecisionForm({ mode, pack, options, onDone, onReload }: Props) {
           </dl>
           <div className="flex flex-wrap gap-2">
             <button type="button" className={primaryButton} onClick={handleConfirm} disabled={busy} data-testid="decision-confirm">
-              {busy ? t("review.form.submitting") : t("review.form.confirm")}
+              {busy ? tr("review.form.submitting") : tr("review.form.confirm")}
             </button>
             <button type="button" className={secondaryButton} onClick={backToEdit} disabled={busy} data-testid="decision-back">
-              {t("review.form.back")}
+              {tr("review.form.back")}
             </button>
           </div>
         </div>
@@ -289,12 +289,12 @@ export function DecisionForm({ mode, pack, options, onDone, onReload }: Props) {
             className="rounded-lg border-2 border-red-700 bg-red-50 p-3 text-red-900"
             data-testid="decision-error-summary"
           >
-            <p className="font-semibold">{t("review.form.errorSummary")}</p>
+            <p className="font-semibold">{tr("review.form.errorSummary")}</p>
             <ul className="mt-1 list-disc pl-5 text-sm">
               {errors.map((e) => (
                 <li key={`${e.field}-${e.key}`}>
                   <a href={`#${FIELD_IDS[e.field] ?? "decision-form-heading"}`} className={linkText}>
-                    {t(e.key, { max: formatMoney(maxLimit) })}
+                    {tr(e.key, { max: formatMoney(maxLimit) })}
                   </a>
                 </li>
               ))}
@@ -303,7 +303,7 @@ export function DecisionForm({ mode, pack, options, onDone, onReload }: Props) {
         ) : null}
 
         <fieldset>
-          <legend className={label}>{t("review.form.outcomeLegend")}</legend>
+          <legend className={label}>{tr("review.form.outcomeLegend")}</legend>
           <div className="mt-1 flex flex-wrap gap-4">
             {OUTCOMES[mode].map((option, index) => (
               <label key={option} className="inline-flex min-h-11 items-center gap-2 text-stone-900">
@@ -318,13 +318,13 @@ export function DecisionForm({ mode, pack, options, onDone, onReload }: Props) {
                   className="h-5 w-5 accent-emerald-800"
                   data-testid={`decision-outcome-${option}`}
                 />
-                {t(OUTCOME_LABEL[option])}
+                {tr(OUTCOME_LABEL[option])}
               </label>
             ))}
           </div>
           {errorFor("outcome") ? (
             <p id="decision-outcome-error" className={errorText}>
-              {t("review.form.errorOutcome")}
+              {tr("review.form.errorOutcome")}
             </p>
           ) : null}
         </fieldset>
@@ -333,7 +333,7 @@ export function DecisionForm({ mode, pack, options, onDone, onReload }: Props) {
           <>
             <div>
               <label htmlFor="decision-reason" className={label}>
-                {t("review.form.reasonLabel")}
+                {tr("review.form.reasonLabel")}
               </label>
               <select
                 id="decision-reason"
@@ -344,7 +344,7 @@ export function DecisionForm({ mode, pack, options, onDone, onReload }: Props) {
                 className={`${input} mt-1`}
                 data-testid="decision-reason"
               >
-                <option value="">{t("review.form.reasonPlaceholder")}</option>
+                <option value="">{tr("review.form.reasonPlaceholder")}</option>
                 {reasons.map((code) => (
                   <option key={code} value={code}>
                     {humanizeCode(code)} ({code})
@@ -353,20 +353,20 @@ export function DecisionForm({ mode, pack, options, onDone, onReload }: Props) {
               </select>
               {errorFor("reason") ? (
                 <p id="decision-reason-error" className={errorText}>
-                  {t("review.form.errorReason")}
+                  {tr("review.form.errorReason")}
                 </p>
               ) : null}
-              {reasons.length === 0 ? <p className={hint}>{t("review.form.noReasons")}</p> : null}
+              {reasons.length === 0 ? <p className={hint}>{tr("review.form.noReasons")}</p> : null}
             </div>
 
             {grants ? (
               <>
                 <div>
                   <label htmlFor="decision-limit" className={label}>
-                    {t("review.form.limitLabel")}
+                    {tr("review.form.limitLabel")}
                   </label>
                   <p id="decision-limit-hint" className={hint} data-testid="decision-limit-hint">
-                    {t("review.form.limitHint", { max: formatMoney(maxLimit), currency: maxLimit.currency })}
+                    {tr("review.form.limitHint", { max: formatMoney(maxLimit), currency: maxLimit.currency })}
                   </p>
                   <input
                     id="decision-limit"
@@ -383,18 +383,18 @@ export function DecisionForm({ mode, pack, options, onDone, onReload }: Props) {
                   />
                   {errorFor("limit") ? (
                     <p id="decision-limit-error" className={errorText}>
-                      {t(errorFor("limit")!.key, { max: formatMoney(maxLimit) })}
+                      {tr(errorFor("limit")!.key, { max: formatMoney(maxLimit) })}
                     </p>
                   ) : null}
                 </div>
 
                 <fieldset id="decision-conditions" tabIndex={-1}>
-                  <legend className={label}>{t("review.form.conditionsLegend")}</legend>
+                  <legend className={label}>{tr("review.form.conditionsLegend")}</legend>
                   {options.mandatory_conditions.length > 0 ? (
                     <ul className="mt-1 space-y-1 text-sm text-stone-900">
                       {options.mandatory_conditions.map((c) => (
                         <li key={c.code} data-testid={`decision-condition-mandatory-${c.code}`}>
-                          <span className="font-medium">{t("review.form.alwaysApplies")}</span> {c.text}{" "}
+                          <span className="font-medium">{tr("review.form.alwaysApplies")}</span> {c.text}{" "}
                           <code className="font-mono text-xs">({c.code})</code>
                         </li>
                       ))}
@@ -422,7 +422,7 @@ export function DecisionForm({ mode, pack, options, onDone, onReload }: Props) {
                       ))}
                     </div>
                   ) : options.mandatory_conditions.length === 0 ? (
-                    <p className={hint}>{t("review.form.noConditions")}</p>
+                    <p className={hint}>{tr("review.form.noConditions")}</p>
                   ) : null}
                 </fieldset>
               </>
@@ -430,16 +430,16 @@ export function DecisionForm({ mode, pack, options, onDone, onReload }: Props) {
 
             {mode === "review" && outcome === "decline" && options.four_eyes_required_for_decline ? (
               <p className="rounded-lg border border-sky-700 bg-sky-50 p-3 text-sm text-sky-950" data-testid="decision-four-eyes-note">
-                {t("review.form.fourEyes")}
+                {tr("review.form.fourEyes")}
               </p>
             ) : null}
 
             <div>
               <label htmlFor="decision-note" className={label}>
-                {t(noteRequired(outcome) ? "review.form.noteLabelRequired" : "review.form.noteLabel")}
+                {tr(noteRequired(outcome) ? "review.form.noteLabelRequired" : "review.form.noteLabel")}
               </label>
               <p id="decision-note-hint" className={hint}>
-                {t("review.form.noteHint", { max: NOTE_MAX })}
+                {tr("review.form.noteHint", { max: NOTE_MAX })}
               </p>
               <textarea
                 id="decision-note"
@@ -455,15 +455,15 @@ export function DecisionForm({ mode, pack, options, onDone, onReload }: Props) {
               />
               {errorFor("note") ? (
                 <p id="decision-note-error" className={errorText}>
-                  {t(errorFor("note")!.key, { max: NOTE_MAX })}
+                  {tr(errorFor("note")!.key, { max: NOTE_MAX })}
                 </p>
               ) : null}
             </div>
 
             {pack.reviewer_summary ? (
               <fieldset>
-                <legend className={label}>{t("review.form.agreementLegend")}</legend>
-                <p className={hint}>{t("review.form.agreementHint")}</p>
+                <legend className={label}>{tr("review.form.agreementLegend")}</legend>
+                <p className={hint}>{tr("review.form.agreementHint")}</p>
                 <div className="mt-1 flex flex-wrap gap-4">
                   {(["agree", "disagree", "not_used"] as const).map((value) => (
                     <label key={value} className="inline-flex min-h-11 items-center gap-2 text-stone-900">
@@ -476,7 +476,7 @@ export function DecisionForm({ mode, pack, options, onDone, onReload }: Props) {
                         className="h-5 w-5 accent-emerald-800"
                         data-testid={`decision-agreement-${value}`}
                       />
-                      {t(`review.form.agreement.${value}`)}
+                      {tr(`review.form.agreement.${value}`)}
                     </label>
                   ))}
                 </div>
@@ -486,7 +486,7 @@ export function DecisionForm({ mode, pack, options, onDone, onReload }: Props) {
         ) : null}
 
         <button type="submit" className={primaryButton} data-testid="decision-review">
-          {t("review.form.review")}
+          {tr("review.form.review")}
         </button>
       </form>
     </section>

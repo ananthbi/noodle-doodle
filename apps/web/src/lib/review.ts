@@ -11,7 +11,7 @@ import type {
   ReviewQueueQuery,
   SlaState,
 } from "@/api/types";
-import type { MessageKey } from "@/i18n/messages";
+import type { ReviewMessageKey } from "@/i18n/reviewMessages";
 import { toMinorUnits } from "./format";
 
 // ------------------------------------------------------------------ queue filters
@@ -176,7 +176,7 @@ export interface ApprovalInput {
   readonly additionalConditions: readonly string[];
 }
 
-export type FormError = { readonly field: string; readonly key: MessageKey };
+export type FormError = { readonly field: string; readonly key: ReviewMessageKey };
 
 export interface ApprovalPayload {
   readonly reason_code: string;
@@ -232,7 +232,7 @@ export function validateApproval(
 
 export const NOTE_MAX = 2000;
 
-export function validateNote(note: string, required: boolean): MessageKey | null {
+export function validateNote(note: string, required: boolean): ReviewMessageKey | null {
   const trimmed = note.trim();
   if (required && trimmed === "") return "review.form.errorNoteRequired";
   if (trimmed.length > NOTE_MAX) return "review.form.errorNoteTooLong";
@@ -241,7 +241,7 @@ export function validateNote(note: string, required: boolean): MessageKey | null
 
 // ------------------------------------------------------------------ problem codes
 
-const PROBLEM_KEYS: Partial<Record<ProblemCode | "network_error" | "unknown", MessageKey>> = {
+const PROBLEM_KEYS: Partial<Record<ProblemCode | "network_error" | "unknown", ReviewMessageKey>> = {
   unauthenticated: "review.problem.unauthenticated",
   forbidden: "review.problem.forbidden",
   not_found: "review.problem.not_found",
@@ -259,6 +259,6 @@ const PROBLEM_KEYS: Partial<Record<ProblemCode | "network_error" | "unknown", Me
   network_error: "review.problem.network_error",
 };
 
-export function problemMessageKey(code: string): MessageKey {
+export function problemMessageKey(code: string): ReviewMessageKey {
   return PROBLEM_KEYS[code as ProblemCode] ?? "review.problem.generic";
 }

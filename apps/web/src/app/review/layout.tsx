@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { t } from "@/i18n/messages";
+import { tr } from "@/i18n/reviewMessages";
 
 export const metadata: Metadata = {
-  title: `${t("review.title")} · ${t("app.title")}`,
+  title: `${tr("review.title")} · ${t("app.title")}`,
   robots: { index: false, follow: false },
 };
 
@@ -11,7 +12,7 @@ export const metadata: Metadata = {
 export default function ReviewLayout({ children }: { children: ReactNode }) {
   return (
     <>
-      <h1 className="text-2xl font-semibold text-stone-900">{t("review.title")}</h1>
+      <h1 className="text-2xl font-semibold text-stone-900">{tr("review.title")}</h1>
       {children}
     </>
   );

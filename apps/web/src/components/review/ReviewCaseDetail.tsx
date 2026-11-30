@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { ApiError, newIdempotencyKey } from "@/api/client";
 import type { PendingProposal, ReviewCaseEvidence } from "@/api/types";
-import { t, tDynamic } from "@/i18n/messages";
+import { tDynamic } from "@/i18n/messages";
+import { tr } from "@/i18n/reviewMessages";
 import { collectEvidenceRefs, formatAge, formatTimestamp, humanizeCode, isItemOpen } from "@/lib/review";
 import { hasRole } from "@/lib/staffSession";
 import { badge, badgeTone, card, dangerButton, heading, hint, input, label, linkText, primaryButton, secondaryButton } from "../ui";
@@ -88,12 +89,12 @@ export function ReviewCaseDetail({ caseId }: { caseId: string }) {
   return (
     <div className="space-y-6" data-testid="review-case" data-case-id={caseId}>
       <Link href={backHref} className={linkText} data-testid="review-back">
-        {t("review.case.back")}
+        {tr("review.case.back")}
       </Link>
 
       {state.phase === "loading" ? (
         <p role="status" className="text-stone-800" data-testid="review-case-loading">
-          {t("review.case.loading")}
+          {tr("review.case.loading")}
         </p>
       ) : null}
 
@@ -101,7 +102,7 @@ export function ReviewCaseDetail({ caseId }: { caseId: string }) {
         <div className="space-y-3">
           <ProblemAlert error={state.error} testId="review-case-error" />
           <button type="button" className={secondaryButton} onClick={reload} data-testid="review-case-retry">
-            {t("review.retry")}
+            {tr("review.retry")}
           </button>
         </div>
       ) : null}
@@ -145,7 +146,7 @@ function CaseBody({
     <>
       <header className={card} data-testid="review-case-header" data-kind={item.kind} data-open={open ? "true" : "false"}>
         <h2 ref={titleRef} tabIndex={-1} className="text-xl font-semibold text-stone-900 focus:outline-none" data-testid="review-case-title">
-          {t(item.kind === "appeal" ? "review.case.titleAppeal" : "review.case.titleReview")}{" "}
+          {tr(item.kind === "appeal" ? "review.case.titleAppeal" : "review.case.titleReview")}{" "}
           <code translate="no" className="break-all font-mono text-base" data-testid="review-case-id">
             {pack.case.id}
           </code>
@@ -155,10 +156,10 @@ function CaseBody({
             {humanizeCode(pack.case.status)}
           </span>
           <span className={`${badge} ${badgeTone[slaTone(item.sla_state)]}`} data-testid="review-case-sla" data-sla-state={item.sla_state}>
-            {t(`review.sla.${item.sla_state}`)}
+            {tr(`review.sla.${item.sla_state}`)}
           </span>
-          <span>{t("review.queue.due", { when: formatTimestamp(item.due_at) })}</span>
-          <span>· {t("review.case.age", { age: formatAge(item.age_seconds) })}</span>
+          <span>{tr("review.queue.due", { when: formatTimestamp(item.due_at) })}</span>
+          <span>· {tr("review.case.age", { age: formatAge(item.age_seconds) })}</span>
           <span>
             · {tDynamic(`industry.${item.industry_id}`, "industry._unknown")} · {item.country} ·{" "}
             {tDynamic(`segment.${item.segment}`, "industry._unknown")}
@@ -176,7 +177,7 @@ function CaseBody({
         ) : null}
         {open ? <AssignmentControls pack={pack} onChanged={onReload} /> : (
           <p className="mt-3 text-stone-900" data-testid="review-case-closed">
-            {t("review.case.closed")}
+            {tr("review.case.closed")}
           </p>
         )}
       </header>
@@ -192,7 +193,7 @@ function CaseBody({
           <PolicySection pack={pack} />
           <AuditSection pack={pack} />
         </div>
-        <aside className="space-y-6" aria-label={t("review.case.decisionAside")}>
+        <aside className="space-y-6" aria-label={tr("review.case.decisionAside")}>
           <div className={card} data-testid="decision-panel">
             <DecisionArea pack={pack} open={open} senior={senior} onDone={onDone} onReload={onReload} />
           </div>
@@ -218,19 +219,19 @@ function DecisionArea({
 }) {
   const item = pack.review_item;
   if (!open) {
-    return <Notice testId="decision-unavailable-closed" text={t("review.case.closed")} />;
+    return <Notice testId="decision-unavailable-closed" text={tr("review.case.closed")} />;
   }
   if (!pack.approval_options) {
-    return <Notice testId="decision-unavailable-policy" text={t("review.case.noOptions")} />;
+    return <Notice testId="decision-unavailable-policy" text={tr("review.case.noOptions")} />;
   }
   if (pack.pending_proposal) {
     return <ProposalReview pack={pack} proposal={pack.pending_proposal} senior={senior} onDone={onDone} onReload={onReload} />;
   }
   if (item.kind === "appeal" && !senior) {
-    return <Notice testId="decision-unavailable-role" text={t("review.case.appealSeniorOnly")} />;
+    return <Notice testId="decision-unavailable-role" text={tr("review.case.appealSeniorOnly")} />;
   }
   if (!item.assigned_to_me) {
-    return <Notice testId="decision-unavailable-assign" text={t("review.case.assignFirst")} />;
+    return <Notice testId="decision-unavailable-assign" text={tr("review.case.assignFirst")} />;
   }
   return (
     <DecisionForm
@@ -246,7 +247,7 @@ function DecisionArea({
 function Notice({ text, testId }: { text: string; testId: string }) {
   return (
     <>
-      <h2 className={heading}>{t("review.form.heading")}</h2>
+      <h2 className={heading}>{tr("review.form.heading")}</h2>
       <p className="mt-2 text-stone-900" data-testid={testId}>
         {text}
       </p>
@@ -287,7 +288,7 @@ function AssignmentControls({ pack, onChanged }: { pack: ReviewCaseEvidence; onC
               { review_item_id: item.review_item_id, expected_assignee: item.assignee ?? null },
               newIdempotencyKey(),
             );
-      announce(assignment.assigned_to_me ? t("review.assign.announceMine") : t("review.assign.announceReleased"));
+      announce(assignment.assigned_to_me ? tr("review.assign.announceMine") : tr("review.assign.announceReleased"));
       onChanged();
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
@@ -304,32 +305,32 @@ function AssignmentControls({ pack, onChanged }: { pack: ReviewCaseEvidence; onC
     <div className="mt-3 space-y-2" data-testid="assignment" data-assignee={item.assignee ?? ""} data-assigned-to-me={item.assigned_to_me ? "true" : "false"}>
       <p className="text-stone-900" data-testid="assignment-status">
         {item.assigned_to_me ? (
-          t("review.assign.mine")
+          tr("review.assign.mine")
         ) : item.assignee ? (
           <>
-            {t("review.assign.other")}{" "}
+            {tr("review.assign.other")}{" "}
             <code translate="no" className="font-mono">
               {item.assignee}
             </code>
           </>
         ) : (
-          t("review.assign.none")
+          tr("review.assign.none")
         )}
       </p>
       <div className="flex flex-wrap gap-2">
         {!item.assignee ? (
           <button type="button" className={primaryButton} disabled={busy} onClick={() => run("assign")} data-testid="assign-me">
-            {t("review.assign.assignMe")}
+            {tr("review.assign.assignMe")}
           </button>
         ) : null}
         {item.assigned_to_me || (item.assignee && senior) ? (
           <button type="button" className={secondaryButton} disabled={busy} onClick={() => run("unassign")} data-testid="unassign">
-            {t("review.assign.unassign")}
+            {tr("review.assign.unassign")}
           </button>
         ) : null}
         {item.assignee && !item.assigned_to_me && senior ? (
           <button type="button" className={secondaryButton} disabled={busy} onClick={() => run("assign")} data-testid="take-over">
-            {t("review.assign.takeOver")}
+            {tr("review.assign.takeOver")}
           </button>
         ) : null}
       </div>
@@ -337,7 +338,7 @@ function AssignmentControls({ pack, onChanged }: { pack: ReviewCaseEvidence; onC
         <div className="space-y-2">
           <ProblemAlert ref={errorRef} error={error} testId="assignment-problem" />
           <button type="button" className={secondaryButton} onClick={onChanged} data-testid="assignment-reload">
-            {t("review.reloadCase")}
+            {tr("review.reloadCase")}
           </button>
         </div>
       ) : null}
@@ -382,7 +383,7 @@ function ProposalReview({
         { proposal_id: proposal.proposal_id, confirm, ...(trimmed ? { note: trimmed } : {}) },
         keys.current[confirm ? "confirm" : "reject"],
       );
-      onDone(res.status === "decided" ? t("review.proposal.confirmed") : t("review.proposal.rejected"));
+      onDone(res.status === "decided" ? tr("review.proposal.confirmed") : tr("review.proposal.rejected"));
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         signOut(true);
@@ -397,10 +398,10 @@ function ProposalReview({
   return (
     <section aria-labelledby="proposal-heading" data-testid="proposal-review" data-proposal-id={proposal.proposal_id}>
       <h2 id="proposal-heading" className={heading}>
-        {t("review.proposal.heading")}
+        {tr("review.proposal.heading")}
       </h2>
       <p className="mt-2 text-stone-900">
-        {t("review.proposal.summary", {
+        {tr("review.proposal.summary", {
           subject: proposal.proposed_by,
           reason: proposal.reason_code,
           when: formatTimestamp(proposal.proposed_at),
@@ -410,26 +411,26 @@ function ProposalReview({
         <div className="mt-3 space-y-2">
           <ProblemAlert ref={errorRef} error={error} testId="proposal-problem" />
           <button type="button" className={secondaryButton} onClick={onReload}>
-            {t("review.reloadCase")}
+            {tr("review.reloadCase")}
           </button>
         </div>
       ) : null}
       {!senior ? (
         <p className="mt-2 text-stone-900" data-testid="proposal-senior-only">
-          {t("review.proposal.seniorOnly")}
+          {tr("review.proposal.seniorOnly")}
         </p>
       ) : ownProposal ? (
         <p className="mt-2 text-stone-900" data-testid="proposal-own">
-          {t("review.proposal.own")}
+          {tr("review.proposal.own")}
         </p>
       ) : (
         <div className="mt-3 space-y-3">
           <div>
             <label htmlFor="proposal-note" className={label}>
-              {t("review.form.noteLabel")}
+              {tr("review.form.noteLabel")}
             </label>
             <p id="proposal-note-hint" className={hint}>
-              {t("review.form.noteHint", { max: 2000 })}
+              {tr("review.form.noteHint", { max: 2000 })}
             </p>
             <textarea
               id="proposal-note"
@@ -444,10 +445,10 @@ function ProposalReview({
           </div>
           <div className="flex flex-wrap gap-2">
             <button type="button" className={dangerButton} disabled={busy} onClick={() => decide(true)} data-testid="proposal-confirm">
-              {t("review.proposal.confirm")}
+              {tr("review.proposal.confirm")}
             </button>
             <button type="button" className={secondaryButton} disabled={busy} onClick={() => decide(false)} data-testid="proposal-reject">
-              {t("review.proposal.reject")}
+              {tr("review.proposal.reject")}
             </button>
           </div>
         </div>

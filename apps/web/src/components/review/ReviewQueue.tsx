@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError } from "@/api/client";
 import type { ReviewQueueItem, ReviewQueuePage, SlaState } from "@/api/types";
-import { t, tDynamic } from "@/i18n/messages";
+import { tDynamic } from "@/i18n/messages";
+import { tr } from "@/i18n/reviewMessages";
 import {
   DEFAULT_FILTERS,
   filtersFromSearch,
@@ -85,7 +86,7 @@ export function ReviewQueue({ initialFilters }: { initialFilters: QueueFilters }
       .then((page) => {
         setState({ phase: "ready", page });
         announce(
-          page.items.length === 0 ? t("review.queue.announceEmpty") : t("review.queue.announceLoaded", { count: page.items.length }),
+          page.items.length === 0 ? tr("review.queue.announceEmpty") : tr("review.queue.announceLoaded", { count: page.items.length }),
         );
         if (moveFocusToHeading.current) {
           moveFocusToHeading.current = false;
@@ -160,21 +161,21 @@ export function ReviewQueue({ initialFilters }: { initialFilters: QueueFilters }
         key={filtersToSearch({ ...filters, cursor: null }).toString()}
       >
         <h2 id="queue-filters-heading" className={`${heading} sm:col-span-2 lg:col-span-4`}>
-          {t("review.queue.filtersHeading")}
+          {tr("review.queue.filtersHeading")}
         </h2>
         <div>
           <label htmlFor="filter-kind" className={label}>
-            {t("review.queue.filterKind")}
+            {tr("review.queue.filterKind")}
           </label>
           <select id="filter-kind" name="kind" defaultValue={filters.kind ?? ""} className={`${input} mt-1`} data-testid="filter-kind">
-            <option value="">{t("review.queue.any")}</option>
-            <option value="review">{t("review.kind.review")}</option>
-            <option value="appeal">{t("review.kind.appeal")}</option>
+            <option value="">{tr("review.queue.any")}</option>
+            <option value="review">{tr("review.kind.review")}</option>
+            <option value="appeal">{tr("review.kind.appeal")}</option>
           </select>
         </div>
         <div>
           <label htmlFor="filter-industry" className={label}>
-            {t("review.queue.filterIndustry")}
+            {tr("review.queue.filterIndustry")}
           </label>
           <select
             id="filter-industry"
@@ -183,7 +184,7 @@ export function ReviewQueue({ initialFilters }: { initialFilters: QueueFilters }
             className={`${input} mt-1`}
             data-testid="filter-industry"
           >
-            <option value="">{t("review.queue.any")}</option>
+            <option value="">{tr("review.queue.any")}</option>
             {INDUSTRIES.map((id) => (
               <option key={id} value={id}>
                 {tDynamic(`industry.${id}`, "industry._unknown")}
@@ -193,7 +194,7 @@ export function ReviewQueue({ initialFilters }: { initialFilters: QueueFilters }
         </div>
         <div>
           <label htmlFor="filter-country" className={label}>
-            {t("review.queue.filterCountry")}
+            {tr("review.queue.filterCountry")}
           </label>
           <select
             id="filter-country"
@@ -202,17 +203,17 @@ export function ReviewQueue({ initialFilters }: { initialFilters: QueueFilters }
             className={`${input} mt-1`}
             data-testid="filter-country"
           >
-            <option value="">{t("review.queue.any")}</option>
+            <option value="">{tr("review.queue.any")}</option>
             {COUNTRIES.map((code) => (
               <option key={code} value={code}>
-                {tDynamic(`country.${code}`, "review.queue.any")}
+                {tDynamic(`country.${code}`, "industry._unknown")}
               </option>
             ))}
           </select>
         </div>
         <div>
           <label htmlFor="filter-sla" className={label}>
-            {t("review.queue.filterSla")}
+            {tr("review.queue.filterSla")}
           </label>
           <select
             id="filter-sla"
@@ -221,15 +222,15 @@ export function ReviewQueue({ initialFilters }: { initialFilters: QueueFilters }
             className={`${input} mt-1`}
             data-testid="filter-sla"
           >
-            <option value="">{t("review.queue.any")}</option>
-            <option value="breached">{t("review.sla.breached")}</option>
-            <option value="due_soon">{t("review.sla.due_soon")}</option>
-            <option value="ok">{t("review.sla.ok")}</option>
+            <option value="">{tr("review.queue.any")}</option>
+            <option value="breached">{tr("review.sla.breached")}</option>
+            <option value="due_soon">{tr("review.sla.due_soon")}</option>
+            <option value="ok">{tr("review.sla.ok")}</option>
           </select>
         </div>
         <div>
           <label htmlFor="filter-assignee" className={label}>
-            {t("review.queue.filterAssignee")}
+            {tr("review.queue.filterAssignee")}
           </label>
           <select
             id="filter-assignee"
@@ -238,15 +239,15 @@ export function ReviewQueue({ initialFilters }: { initialFilters: QueueFilters }
             className={`${input} mt-1`}
             data-testid="filter-assignee"
           >
-            <option value="any">{t("review.queue.assigneeAny")}</option>
-            <option value="me">{t("review.queue.assigneeMe")}</option>
-            <option value="unassigned">{t("review.queue.assigneeUnassigned")}</option>
+            <option value="any">{tr("review.queue.assigneeAny")}</option>
+            <option value="me">{tr("review.queue.assigneeMe")}</option>
+            <option value="unassigned">{tr("review.queue.assigneeUnassigned")}</option>
           </select>
         </div>
         {senior ? (
           <div>
             <label htmlFor="filter-assignee-subject" className={label}>
-              {t("review.queue.filterAssigneeSubject")}
+              {tr("review.queue.filterAssigneeSubject")}
             </label>
             <input
               id="filter-assignee-subject"
@@ -264,7 +265,7 @@ export function ReviewQueue({ initialFilters }: { initialFilters: QueueFilters }
         ) : null}
         <div>
           <label htmlFor="filter-min-age" className={label}>
-            {t("review.queue.filterMinAge")}
+            {tr("review.queue.filterMinAge")}
           </label>
           <input
             id="filter-min-age"
@@ -281,7 +282,7 @@ export function ReviewQueue({ initialFilters }: { initialFilters: QueueFilters }
         </div>
         <div>
           <label htmlFor="filter-max-age" className={label}>
-            {t("review.queue.filterMaxAge")}
+            {tr("review.queue.filterMaxAge")}
           </label>
           <input
             id="filter-max-age"
@@ -298,37 +299,37 @@ export function ReviewQueue({ initialFilters }: { initialFilters: QueueFilters }
         </div>
         <div>
           <label htmlFor="filter-sort" className={label}>
-            {t("review.queue.sort")}
+            {tr("review.queue.sort")}
           </label>
           <select id="filter-sort" name="sort" defaultValue={filters.sort} className={`${input} mt-1`} data-testid="filter-sort">
-            <option value="due_at">{t("review.queue.sortDue")}</option>
-            <option value="opened_at">{t("review.queue.sortOpened")}</option>
+            <option value="due_at">{tr("review.queue.sortDue")}</option>
+            <option value="opened_at">{tr("review.queue.sortOpened")}</option>
           </select>
         </div>
         <div className="flex flex-wrap items-end gap-2 sm:col-span-2 lg:col-span-4">
           <button type="submit" className={primaryButton} data-testid="filter-apply">
-            {t("review.queue.apply")}
+            {tr("review.queue.apply")}
           </button>
           <button type="button" className={secondaryButton} onClick={resetFilters} data-testid="filter-reset">
-            {t("review.queue.reset")}
+            {tr("review.queue.reset")}
           </button>
         </div>
       </form>
 
       <section aria-labelledby="queue-heading" className={card}>
         <h2 id="queue-heading" ref={headingRef} tabIndex={-1} className={heading}>
-          {t("review.queue.heading")}
+          {tr("review.queue.heading")}
         </h2>
         {state.phase === "loading" ? (
           <p role="status" className="mt-2 text-stone-800" data-testid="queue-loading">
-            {t("review.queue.loading")}
+            {tr("review.queue.loading")}
           </p>
         ) : null}
         {state.phase === "error" ? (
           <div className="mt-3 space-y-3">
             <ProblemAlert error={state.error} testId="queue-error" />
             <button type="button" className={secondaryButton} onClick={() => setReloadCount((n) => n + 1)} data-testid="queue-retry">
-              {t("review.retry")}
+              {tr("review.retry")}
             </button>
           </div>
         ) : null}
@@ -336,12 +337,12 @@ export function ReviewQueue({ initialFilters }: { initialFilters: QueueFilters }
           <>
             {state.page.items.length === 0 ? (
               <p className="mt-2 text-stone-900" data-testid="queue-empty">
-                {t("review.queue.empty")}
+                {tr("review.queue.empty")}
               </p>
             ) : (
               <QueueTable items={state.page.items} />
             )}
-            <nav aria-label={t("review.queue.pagination")} className="mt-4 flex flex-wrap gap-2" data-testid="queue-pagination">
+            <nav aria-label={tr("review.queue.pagination")} className="mt-4 flex flex-wrap gap-2" data-testid="queue-pagination">
               <button
                 type="button"
                 className={secondaryButton}
@@ -349,7 +350,7 @@ export function ReviewQueue({ initialFilters }: { initialFilters: QueueFilters }
                 disabled={filters.cursor === null}
                 data-testid="queue-first"
               >
-                {t("review.queue.first")}
+                {tr("review.queue.first")}
               </button>
               <button
                 type="button"
@@ -358,7 +359,7 @@ export function ReviewQueue({ initialFilters }: { initialFilters: QueueFilters }
                 disabled={history.length === 0}
                 data-testid="queue-prev"
               >
-                {t("review.queue.previous")}
+                {tr("review.queue.previous")}
               </button>
               <button
                 type="button"
@@ -367,7 +368,7 @@ export function ReviewQueue({ initialFilters }: { initialFilters: QueueFilters }
                 disabled={!state.page.next_cursor}
                 data-testid="queue-next"
               >
-                {t("review.queue.next")}
+                {tr("review.queue.next")}
               </button>
             </nav>
           </>
@@ -381,26 +382,26 @@ function QueueTable({ items }: { items: readonly ReviewQueueItem[] }) {
   return (
     <div className="mt-3 overflow-x-auto">
       <table className="w-full border-collapse" data-testid="queue-table">
-        <caption className="sr-only">{t("review.queue.caption")}</caption>
+        <caption className="sr-only">{tr("review.queue.caption")}</caption>
         <thead>
           <tr>
             <th scope="col" className={tableHead}>
-              {t("review.queue.colCase")}
+              {tr("review.queue.colCase")}
             </th>
             <th scope="col" className={tableHead}>
-              {t("review.queue.colSla")}
+              {tr("review.queue.colSla")}
             </th>
             <th scope="col" className={tableHead}>
-              {t("review.queue.colAge")}
+              {tr("review.queue.colAge")}
             </th>
             <th scope="col" className={tableHead}>
-              {t("review.queue.colMerchant")}
+              {tr("review.queue.colMerchant")}
             </th>
             <th scope="col" className={tableHead}>
-              {t("review.queue.colAssignee")}
+              {tr("review.queue.colAssignee")}
             </th>
             <th scope="col" className={tableHead}>
-              {t("review.queue.colFlags")}
+              {tr("review.queue.colFlags")}
             </th>
           </tr>
         </thead>
@@ -421,7 +422,7 @@ function QueueTable({ items }: { items: readonly ReviewQueueItem[] }) {
                   className={linkText}
                   data-testid="queue-row-link"
                 >
-                  <span className="block">{t(item.kind === "appeal" ? "review.kind.appeal" : "review.kind.review")}</span>
+                  <span className="block">{tr(item.kind === "appeal" ? "review.kind.appeal" : "review.kind.review")}</span>
                   <code translate="no" className="block break-all font-mono text-xs">
                     {item.case_id}
                   </code>
@@ -429,10 +430,10 @@ function QueueTable({ items }: { items: readonly ReviewQueueItem[] }) {
               </th>
               <td className={tableCell}>
                 <span className={`${badge} ${badgeTone[slaTone(item.sla_state)]}`} data-testid="queue-row-sla">
-                  {t(`review.sla.${item.sla_state}`)}
+                  {tr(`review.sla.${item.sla_state}`)}
                 </span>
                 <span className="mt-1 block text-xs text-stone-700">
-                  {t("review.queue.due", { when: formatTimestamp(item.due_at) })}
+                  {tr("review.queue.due", { when: formatTimestamp(item.due_at) })}
                 </span>
               </td>
               <td className={tableCell} data-testid="queue-row-age" data-age-seconds={item.age_seconds}>
@@ -441,25 +442,25 @@ function QueueTable({ items }: { items: readonly ReviewQueueItem[] }) {
               <td className={tableCell}>
                 <span className="block">{tDynamic(`industry.${item.industry_id}`, "industry._unknown")}</span>
                 <span className="block text-xs text-stone-700">
-                  {item.country} · {tDynamic(`segment.${item.segment}`, "review.queue.any")}
+                  {item.country} · {tDynamic(`segment.${item.segment}`, "industry._unknown")}
                 </span>
               </td>
               <td className={tableCell} data-testid="queue-row-assignee">
                 {item.assigned_to_me ? (
-                  <span className={`${badge} ${badgeTone.info}`}>{t("review.queue.assignedToMe")}</span>
+                  <span className={`${badge} ${badgeTone.info}`}>{tr("review.queue.assignedToMe")}</span>
                 ) : item.assignee ? (
                   <code translate="no" className="break-all font-mono text-xs">
                     {item.assignee}
                   </code>
                 ) : (
-                  <span className="text-stone-700">{t("review.queue.unassigned")}</span>
+                  <span className="text-stone-700">{tr("review.queue.unassigned")}</span>
                 )}
               </td>
               <td className={tableCell}>
                 <div className="flex flex-wrap gap-1">
                   {item.has_injection_signal ? (
                     <span className={`${badge} ${badgeTone.warn}`} data-testid="queue-row-injection">
-                      {t("review.queue.injectionChip")}
+                      {tr("review.queue.injectionChip")}
                     </span>
                   ) : null}
                   {item.reason_codes.slice(0, 3).map((code) => (
@@ -469,7 +470,7 @@ function QueueTable({ items }: { items: readonly ReviewQueueItem[] }) {
                   ))}
                   {item.reason_codes.length > 3 ? (
                     <span className="text-xs text-stone-700">
-                      {t("review.queue.moreReasons", { count: item.reason_codes.length - 3 })}
+                      {tr("review.queue.moreReasons", { count: item.reason_codes.length - 3 })}
                     </span>
                   ) : null}
                 </div>

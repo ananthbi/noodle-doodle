@@ -2,7 +2,7 @@
 
 import { useRef, useState, type FormEvent } from "react";
 import { ApiError } from "@/api/client";
-import { t } from "@/i18n/messages";
+import { tr } from "@/i18n/reviewMessages";
 import { DEV_ROLE_OPTIONS, DEV_SUBJECT_PATTERN, fetchDevStaffToken, type DevRole } from "@/lib/devStaffLogin";
 import { card, errorText, heading, hint, input, label, primaryButton } from "../ui";
 
@@ -26,7 +26,7 @@ export function StaffSignIn({ apiBaseUrl, devLogin, expired, onToken }: Props) {
     if (!field || busy) return;
     const subject = field.value.trim();
     if (!DEV_SUBJECT_PATTERN.test(subject)) {
-      setError(t("review.signIn.errorSubject"));
+      setError(tr("review.signIn.errorSubject"));
       field.focus();
       return;
     }
@@ -35,11 +35,11 @@ export function StaffSignIn({ apiBaseUrl, devLogin, expired, onToken }: Props) {
     try {
       const token = await fetchDevStaffToken(apiBaseUrl, subject, role);
       if (!onToken(token)) {
-        setError(t("review.signIn.errorToken"));
+        setError(tr("review.signIn.errorToken"));
       }
     } catch (err) {
       setError(
-        err instanceof ApiError && err.status === 404 ? t("review.signIn.errorUnavailable") : t("review.signIn.error"),
+        err instanceof ApiError && err.status === 404 ? tr("review.signIn.errorUnavailable") : tr("review.signIn.error"),
       );
       field.focus();
     } finally {
@@ -50,11 +50,11 @@ export function StaffSignIn({ apiBaseUrl, devLogin, expired, onToken }: Props) {
   return (
     <section aria-labelledby="staff-signin-heading" className={card} data-testid="staff-signin">
       <h2 id="staff-signin-heading" className={heading}>
-        {t("review.signIn.heading")}
+        {tr("review.signIn.heading")}
       </h2>
       {expired ? (
         <p role="status" className="mt-2 text-stone-900" data-testid="staff-session-expired">
-          {t("review.signIn.expired")}
+          {tr("review.signIn.expired")}
         </p>
       ) : null}
       {devLogin ? (
@@ -63,14 +63,14 @@ export function StaffSignIn({ apiBaseUrl, devLogin, expired, onToken }: Props) {
             className="rounded-lg border-2 border-amber-700 bg-amber-50 p-3 text-sm font-medium text-amber-950"
             data-testid="dev-signin-warning"
           >
-            {t("review.signIn.devWarning")}
+            {tr("review.signIn.devWarning")}
           </p>
           <div>
             <label htmlFor="dev-signin-subject" className={label}>
-              {t("review.signIn.subjectLabel")}
+              {tr("review.signIn.subjectLabel")}
             </label>
             <p id="dev-signin-subject-hint" className={hint}>
-              {t("review.signIn.subjectHint")}
+              {tr("review.signIn.subjectHint")}
             </p>
             <input
               id="dev-signin-subject"
@@ -89,7 +89,7 @@ export function StaffSignIn({ apiBaseUrl, devLogin, expired, onToken }: Props) {
             />
           </div>
           <fieldset>
-            <legend className={label}>{t("review.signIn.roleLegend")}</legend>
+            <legend className={label}>{tr("review.signIn.roleLegend")}</legend>
             <div className="mt-1 flex flex-wrap gap-4">
               {DEV_ROLE_OPTIONS.map((option) => (
                 <label key={option} className="inline-flex min-h-11 items-center gap-2 text-stone-900">
@@ -102,7 +102,7 @@ export function StaffSignIn({ apiBaseUrl, devLogin, expired, onToken }: Props) {
                     className="h-5 w-5 accent-emerald-800"
                     data-testid={`dev-signin-role-${option}`}
                   />
-                  {t(option === "analyst" ? "review.role.analyst" : "review.role.senior_analyst")}
+                  {tr(option === "analyst" ? "review.role.analyst" : "review.role.senior_analyst")}
                 </label>
               ))}
             </div>
@@ -113,12 +113,12 @@ export function StaffSignIn({ apiBaseUrl, devLogin, expired, onToken }: Props) {
             </p>
           ) : null}
           <button type="submit" className={primaryButton} disabled={busy} data-testid="dev-signin-submit">
-            {busy ? t("review.signIn.submitting") : t("review.signIn.submit")}
+            {busy ? tr("review.signIn.submitting") : tr("review.signIn.submit")}
           </button>
         </form>
       ) : (
         <p className="mt-2 text-stone-900" data-testid="sso-unavailable">
-          {t("review.signIn.ssoUnavailable")}
+          {tr("review.signIn.ssoUnavailable")}
         </p>
       )}
     </section>

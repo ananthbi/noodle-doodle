@@ -1,4 +1,4 @@
-import { t } from "@/i18n/messages";
+import { tr } from "@/i18n/reviewMessages";
 import { revealHiddenChars } from "@/lib/review";
 
 interface Props {
@@ -23,12 +23,12 @@ export function UntrustedText({ text, source, truncated = false, testId = "untru
       data-trust="untrusted"
     >
       <figcaption className="border-b border-amber-700 px-3 py-2 text-sm text-amber-950">
-        <span className="font-semibold">{t("review.untrusted.label")}</span>{" "}
-        <span>{t("review.untrusted.source")}</span>{" "}
+        <span className="font-semibold">{tr("review.untrusted.label")}</span>{" "}
+        <span>{tr("review.untrusted.source")}</span>{" "}
         <code translate="no" className="break-all font-mono" data-testid={`${testId}-source`}>
           {source}
         </code>
-        <span className="mt-1 block">{t("review.untrusted.warning")}</span>
+        <span className="mt-1 block">{tr("review.untrusted.warning")}</span>
       </figcaption>
       <pre
         translate="no"
@@ -37,7 +37,7 @@ export function UntrustedText({ text, source, truncated = false, testId = "untru
       >
         {revealHiddenChars(text)}
       </pre>
-      {truncated ? <p className="px-3 pb-2 text-sm text-amber-950">{t("review.untrusted.truncated")}</p> : null}
+      {truncated ? <p className="px-3 pb-2 text-sm text-amber-950">{tr("review.untrusted.truncated")}</p> : null}
     </figure>
   );
 }
