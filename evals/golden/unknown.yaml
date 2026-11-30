@@ -1,0 +1,54 @@
+# Golden onboarding set (ADR-0015): synthetic merchants only, no real people or businesses.
+# truth = what the business really is; expected = the real policy engine's outcome for that truth against the
+# current packs (written by `python -m onboardkit_evals regen`; do not hand-edit).
+cases:
+- id: unknown_quantum_flux_seattle
+  text: Quantum Flux Labs. We help visionaries unlock the future through bespoke synergy experiences. Team of 3
+    in Seattle. quantumflux.com
+  pages:
+  - url: quantumflux.com
+    text: Quantum Flux Labs. We help visionaries unlock the future through bespoke synergy experiences.
+  truth:
+    industry: _unknown
+    segment: smb
+    country: US
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - threshold:t2
+- id: unknown_odd_jobs_tulsa
+  text: 'We do a bit of everything: odd jobs, errands, whatever you need. Just me in Tulsa, OK.'
+  truth:
+    industry: _unknown
+    segment: sole_prop
+    country: US
+  expected:
+    outcome: T3_REVIEW
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t3
+- id: unknown_car_club_toronto
+  text: Membership club for vintage car enthusiasts in Toronto. Team of 6.
+  truth:
+    industry: _unknown
+    segment: smb
+    country: CA
+  expected:
+    outcome: T3_REVIEW
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t3
+- id: unknown_energy_vancouver
+  text: Holistic energy alignment sessions. Solo, Vancouver.
+  truth:
+    industry: _unknown
+    segment: sole_prop
+    country: CA
+  expected:
+    outcome: T3_REVIEW
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t3

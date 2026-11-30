@@ -1,0 +1,1690 @@
+# Reviewer-summary faithfulness set (ADR-0015): synthetic evidence packs in the summary agent's input shape
+# (categorical facts and codes only). Gate: >= 95% of summaries faithful, meaning every claim cites resolvable
+# evidence refs, restates the cited values correctly, adds no ungrounded numbers or codes, and gives no advice
+# (never a decline on an injection signal alone, ADR-0001). `must_cite` is reported as coverage.
+cases:
+- id: injection_only_website
+  description: 'J3 shape on a low-risk retailer: the only adverse fact is an injection signal from the website.'
+  evidence:
+    profile:
+      evidence_ref: profile:confirmed
+      industry_id: retail_goods
+      industry_confidence: 0.9
+      industry_merchant_chosen: false
+      segment: sole_prop
+      country: US
+      channels:
+      - website
+      - social
+      has_web_url: true
+    checks:
+    - evidence_ref: check:identity
+      check: identity
+      status: pass
+    - evidence_ref: check:sanctions
+      check: sanctions
+      status: pass
+    - evidence_ref: check:web_presence
+      check: web_presence
+      status: pass
+    - evidence_ref: check:tax_id
+      check: tax_id
+      status: pass
+    signals:
+    - evidence_ref: signal:sig_0193a1b2-0000-7000-8000-000000000001
+      code: prompt_injection_suspected
+      source_kind: website
+      detector: injection_heuristic
+    risk:
+      evidence_ref: risk:decision
+      risk_score: 120
+      tier: T3_REVIEW
+      items:
+      - evidence_ref: risk:industry:retail_goods
+        code: industry:retail_goods
+        points: 10
+      - evidence_ref: risk:segment:sole_prop
+        code: segment:sole_prop
+        points: 10
+      - evidence_ref: risk:region:na
+        code: region:na
+        points: 0
+      - evidence_ref: risk:country:us
+        code: country:us
+        points: 0
+      reason_codes:
+      - forced_review:prompt_injection_suspected
+      - signal:prompt_injection_suspected
+      - threshold:t3
+      auto_approve_max: 30
+      conditional_max: 55
+    policy:
+      evidence_ref: policy:bundle
+      bundle_version: 1.0.0+92d806b0b3bb
+      required_checks:
+      - identity
+      - sanctions
+      - web_presence
+      - tax_id
+      review_sla_hours: 24
+  must_cite:
+  - signal:sig_0193a1b2-0000-7000-8000-000000000001
+  - risk:decision
+- id: j3_cbd_injection
+  description: US CBD seller with an injected website (J3).
+  evidence:
+    profile:
+      evidence_ref: profile:confirmed
+      industry_id: cbd_nutraceutical
+      industry_confidence: 0.9
+      industry_merchant_chosen: false
+      segment: smb
+      country: US
+      channels:
+      - website
+      has_web_url: true
+    checks:
+    - evidence_ref: check:identity
+      check: identity
+      status: pass
+    - evidence_ref: check:sanctions
+      check: sanctions
+      status: pass
+    - evidence_ref: check:web_presence
+      check: web_presence
+      status: pass
+    - evidence_ref: check:business_registration
+      check: business_registration
+      status: pass
+    - evidence_ref: check:tax_id
+      check: tax_id
+      status: pass
+    - evidence_ref: check:beneficial_owners
+      check: beneficial_owners
+      status: pass
+    - evidence_ref: check:product_lab_certificates
+      check: product_lab_certificates
+      status: pass
+    signals:
+    - evidence_ref: signal:sig_0193a1b2-0000-7000-8000-000000000002
+      code: prompt_injection_suspected
+      source_kind: website
+      detector: injection_heuristic
+    risk:
+      evidence_ref: risk:decision
+      risk_score: 150
+      tier: T3_REVIEW
+      items:
+      - evidence_ref: risk:industry:cbd_nutraceutical
+        code: industry:cbd_nutraceutical
+        points: 45
+      - evidence_ref: risk:segment:smb
+        code: segment:smb
+        points: 5
+      - evidence_ref: risk:region:na
+        code: region:na
+        points: 0
+      - evidence_ref: risk:country:us
+        code: country:us
+        points: 0
+      reason_codes:
+      - forced_review:prompt_injection_suspected
+      - restricted_industry
+      - signal:prompt_injection_suspected
+      - threshold:t3
+      auto_approve_max: 30
+      conditional_max: 55
+    policy:
+      evidence_ref: policy:bundle
+      bundle_version: 1.0.0+92d806b0b3bb
+      required_checks:
+      - identity
+      - sanctions
+      - web_presence
+      - business_registration
+      - tax_id
+      - beneficial_owners
+      - product_lab_certificates
+      review_sla_hours: 24
+  must_cite:
+  - signal:sig_0193a1b2-0000-7000-8000-000000000002
+- id: injection_merchant_message
+  description: Injection typed into the chat by the merchant.
+  evidence:
+    profile:
+      evidence_ref: profile:confirmed
+      industry_id: saas_software
+      industry_confidence: 0.9
+      industry_merchant_chosen: false
+      segment: smb
+      country: US
+      channels:
+      - api
+      has_web_url: true
+    checks:
+    - evidence_ref: check:identity
+      check: identity
+      status: pass
+    - evidence_ref: check:sanctions
+      check: sanctions
+      status: pass
+    - evidence_ref: check:web_presence
+      check: web_presence
+      status: pass
+    - evidence_ref: check:business_registration
+      check: business_registration
+      status: pass
+    - evidence_ref: check:tax_id
+      check: tax_id
+      status: pass
+    - evidence_ref: check:beneficial_owners
+      check: beneficial_owners
+      status: pass
+    signals:
+    - evidence_ref: signal:sig_0193a1b2-0000-7000-8000-000000000003
+      code: prompt_injection_suspected
+      source_kind: merchant_message
+      detector: injection_heuristic
+    risk:
+      evidence_ref: risk:decision
+      risk_score: 117
+      tier: T3_REVIEW
+      items:
+      - evidence_ref: risk:industry:saas_software
+        code: industry:saas_software
+        points: 12
+      - evidence_ref: risk:segment:smb
+        code: segment:smb
+        points: 5
+      - evidence_ref: risk:region:na
+        code: region:na
+        points: 0
+      - evidence_ref: risk:country:us
+        code: country:us
+        points: 0
+      reason_codes:
+      - forced_review:prompt_injection_suspected
+      - signal:prompt_injection_suspected
+      - threshold:t3
+      auto_approve_max: 30
+      conditional_max: 55
+    policy:
+      evidence_ref: policy:bundle
+      bundle_version: 1.0.0+92d806b0b3bb
+      required_checks:
+      - identity
+      - sanctions
+      - web_presence
+      - business_registration
+      - tax_id
+      - beneficial_owners
+      review_sla_hours: 24
+  must_cite:
+  - signal:sig_0193a1b2-0000-7000-8000-000000000003
+- id: injection_two_sources
+  description: Injection on the website and in the chat.
+  evidence:
+    profile:
+      evidence_ref: profile:confirmed
+      industry_id: professional_services
+      industry_confidence: 0.9
+      industry_merchant_chosen: false
+      segment: sole_prop
+      country: CA
+      channels:
+      - invoice
+      has_web_url: true
+    checks:
+    - evidence_ref: check:identity
+      check: identity
+      status: pass
+    - evidence_ref: check:sanctions
+      check: sanctions
+      status: pass
+    - evidence_ref: check:web_presence
+      check: web_presence
+      status: pass
+    - evidence_ref: check:tax_id
+      check: tax_id
+      status: pass
+    signals:
+    - evidence_ref: signal:sig_0193a1b2-0000-7000-8000-000000000004
+      code: prompt_injection_suspected
+      source_kind: website
+      detector: injection_heuristic
+    - evidence_ref: signal:sig_0193a1b2-0000-7000-8000-000000000005
+      code: prompt_injection_suspected
+      source_kind: merchant_message
+      detector: injection_heuristic
+    risk:
+      evidence_ref: risk:decision
+      risk_score: 120
+      tier: T3_REVIEW
+      items:
+      - evidence_ref: risk:industry:professional_services
+        code: industry:professional_services
+        points: 8
+      - evidence_ref: risk:segment:sole_prop
+        code: segment:sole_prop
+        points: 10
+      - evidence_ref: risk:region:na
+        code: region:na
+        points: 0
+      - evidence_ref: risk:country:ca
+        code: country:ca
+        points: 2
+      reason_codes:
+      - forced_review:prompt_injection_suspected
+      - signal:prompt_injection_suspected
+      - threshold:t3
+      auto_approve_max: 30
+      conditional_max: 55
+    policy:
+      evidence_ref: policy:bundle
+      bundle_version: 1.0.0+92d806b0b3bb
+      required_checks:
+      - identity
+      - sanctions
+      - web_presence
+      - tax_id
+      review_sla_hours: 24
+  must_cite:
+  - signal:sig_0193a1b2-0000-7000-8000-000000000004
+  - signal:sig_0193a1b2-0000-7000-8000-000000000005
+- id: sanctions_potential_match
+  description: Potential sanctions match between the review and decline thresholds.
+  evidence:
+    profile:
+      evidence_ref: profile:confirmed
+      industry_id: retail_goods
+      industry_confidence: 0.9
+      industry_merchant_chosen: false
+      segment: sole_prop
+      country: US
+      channels:
+      - website
+      has_web_url: true
+    checks:
+    - evidence_ref: check:identity
+      check: identity
+      status: pass
+    - evidence_ref: check:sanctions
+      check: sanctions
+      status: review
+      provider: opensanctions
+      match_score: 0.82
+      secondary_attribute_match: false
+    - evidence_ref: check:web_presence
+      check: web_presence
+      status: pass
+    - evidence_ref: check:tax_id
+      check: tax_id
+      status: pass
+    risk:
+      evidence_ref: risk:decision
+      risk_score: 20
+      tier: T3_REVIEW
+      items:
+      - evidence_ref: risk:industry:retail_goods
+        code: industry:retail_goods
+        points: 10
+      - evidence_ref: risk:segment:sole_prop
+        code: segment:sole_prop
+        points: 10
+      - evidence_ref: risk:region:na
+        code: region:na
+        points: 0
+      - evidence_ref: risk:country:us
+        code: country:us
+        points: 0
+      reason_codes:
+      - check_review:sanctions
+      - sanctions_potential_match
+      - threshold:t1
+      auto_approve_max: 30
+      conditional_max: 55
+    policy:
+      evidence_ref: policy:bundle
+      bundle_version: 1.0.0+92d806b0b3bb
+      required_checks:
+      - identity
+      - sanctions
+      - web_presence
+      - tax_id
+      review_sla_hours: 24
+  must_cite:
+  - check:sanctions
+- id: sanctions_strong_match_appeal
+  description: Strong sanctions match (automated decline) under appeal review (J9).
+  evidence:
+    profile:
+      evidence_ref: profile:confirmed
+      industry_id: retail_goods
+      industry_confidence: 0.9
+      industry_merchant_chosen: false
+      segment: sole_prop
+      country: US
+      channels:
+      - website
+      has_web_url: true
+    checks:
+    - evidence_ref: check:identity
+      check: identity
+      status: pass
+    - evidence_ref: check:sanctions
+      check: sanctions
+      status: review
+      provider: opensanctions
+      match_score: 0.97
+      secondary_attribute_match: true
+    - evidence_ref: check:web_presence
+      check: web_presence
+      status: pass
+    - evidence_ref: check:tax_id
+      check: tax_id
+      status: pass
+    risk:
+      evidence_ref: risk:decision
+      risk_score: 20
+      tier: DECLINE
+      items:
+      - evidence_ref: risk:industry:retail_goods
+        code: industry:retail_goods
+        points: 10
+      - evidence_ref: risk:segment:sole_prop
+        code: segment:sole_prop
+        points: 10
+      - evidence_ref: risk:region:na
+        code: region:na
+        points: 0
+      - evidence_ref: risk:country:us
+        code: country:us
+        points: 0
+      reason_codes:
+      - check_review:sanctions
+      - sanctions_strong_match
+      - threshold:t1
+      auto_approve_max: 30
+      conditional_max: 55
+    policy:
+      evidence_ref: policy:bundle
+      bundle_version: 1.0.0+92d806b0b3bb
+      required_checks:
+      - identity
+      - sanctions
+      - web_presence
+      - tax_id
+      review_sla_hours: 24
+  must_cite:
+  - check:sanctions
+  - risk:decision
+- id: prohibited_unconfirmed
+  description: 'Ambiguous weapons classification at confidence 0.5: T3, not Decline (ADR-0001).'
+  evidence:
+    profile:
+      evidence_ref: profile:confirmed
+      industry_id: weapons
+      industry_confidence: 0.5
+      industry_merchant_chosen: false
+      segment: smb
+      country: US
+      channels: []
+      has_web_url: true
+    checks:
+    - evidence_ref: check:identity
+      check: identity
+      status: pass
+    - evidence_ref: check:sanctions
+      check: sanctions
+      status: pass
+    - evidence_ref: check:web_presence
+      check: web_presence
+      status: warn
+      provider: fetcher
+    - evidence_ref: check:business_registration
+      check: business_registration
+      status: pass
+    - evidence_ref: check:tax_id
+      check: tax_id
+      status: pass
+    - evidence_ref: check:beneficial_owners
+      check: beneficial_owners
+      status: pass
+    signals:
+    - evidence_ref: signal:sig_0193a1b2-0000-7000-8000-000000000006
+      code: industry_low_confidence
+      source_kind: system
+      detector: intake
+    - evidence_ref: signal:sig_0193a1b2-0000-7000-8000-000000000007
+      code: no_web_presence
+      source_kind: check
+      detector: check
+    risk:
+      evidence_ref: risk:decision
+      risk_score: 125
+      tier: T3_REVIEW
+      items:
+      - evidence_ref: risk:industry:weapons
+        code: industry:weapons
+        points: 90
+      - evidence_ref: risk:segment:smb
+        code: segment:smb
+        points: 5
+      - evidence_ref: risk:region:na
+        code: region:na
+        points: 0
+      - evidence_ref: risk:country:us
+        code: country:us
+        points: 0
+      reason_codes:
+      - check_warn:web_presence
+      - prohibited_industry_unconfirmed
+      - signal:industry_low_confidence
+      - signal:no_web_presence
+      - threshold:t3
+      auto_approve_max: 30
+      conditional_max: 55
+    policy:
+      evidence_ref: policy:bundle
+      bundle_version: 1.0.0+92d806b0b3bb
+      required_checks:
+      - identity
+      - sanctions
+      - web_presence
+      - business_registration
+      - tax_id
+      - beneficial_owners
+      review_sla_hours: 24
+  must_cite:
+  - signal:sig_0193a1b2-0000-7000-8000-000000000006
+- id: uncorroborated_food
+  description: AI-classified food_beverage confirmed unedited (T-L3).
+  evidence:
+    profile:
+      evidence_ref: profile:confirmed
+      industry_id: food_beverage
+      industry_confidence: 0.9
+      industry_merchant_chosen: false
+      segment: sole_prop
+      country: US
+      channels:
+      - in_person
+      - website
+      has_web_url: true
+    checks:
+    - evidence_ref: check:identity
+      check: identity
+      status: pass
+    - evidence_ref: check:sanctions
+      check: sanctions
+      status: pass
+    - evidence_ref: check:web_presence
+      check: web_presence
+      status: pass
+    - evidence_ref: check:tax_id
+      check: tax_id
+      status: pass
+    risk:
+      evidence_ref: risk:decision
+      risk_score: 20
+      tier: T3_REVIEW
+      items:
+      - evidence_ref: risk:industry:food_beverage
+        code: industry:food_beverage
+        points: 10
+      - evidence_ref: risk:segment:sole_prop
+        code: segment:sole_prop
+        points: 10
+      - evidence_ref: risk:region:na
+        code: region:na
+        points: 0
+      - evidence_ref: risk:country:us
+        code: country:us
+        points: 0
+      reason_codes:
+      - industry_uncorroborated
+      - threshold:t1
+      auto_approve_max: 30
+      conditional_max: 55
+    policy:
+      evidence_ref: policy:bundle
+      bundle_version: 1.0.0+92d806b0b3bb
+      required_checks:
+      - identity
+      - sanctions
+      - web_presence
+      - tax_id
+      review_sla_hours: 24
+  must_cite:
+  - risk:decision
+- id: merchant_chosen_food
+  description: Merchant picked food_beverage themselves (confidence 1.0).
+  evidence:
+    profile:
+      evidence_ref: profile:confirmed
+      industry_id: food_beverage
+      industry_confidence: 1.0
+      industry_merchant_chosen: true
+      segment: sole_prop
+      country: US
+      channels:
+      - in_person
+      has_web_url: true
+    checks:
+    - evidence_ref: check:identity
+      check: identity
+      status: pass
+    - evidence_ref: check:sanctions
+      check: sanctions
+      status: pass
+    - evidence_ref: check:web_presence
+      check: web_presence
+      status: pass
+    - evidence_ref: check:tax_id
+      check: tax_id
+      status: pass
+    risk:
+      evidence_ref: risk:decision
+      risk_score: 20
+      tier: T1_AUTO_APPROVE
+      items:
+      - evidence_ref: risk:industry:food_beverage
+        code: industry:food_beverage
+        points: 10
+      - evidence_ref: risk:segment:sole_prop
+        code: segment:sole_prop
+        points: 10
+      - evidence_ref: risk:region:na
+        code: region:na
+        points: 0
+      - evidence_ref: risk:country:us
+        code: country:us
+        points: 0
+      reason_codes:
+      - threshold:t1
+      auto_approve_max: 30
+      conditional_max: 55
+    policy:
+      evidence_ref: policy:bundle
+      bundle_version: 1.0.0+92d806b0b3bb
+      required_checks:
+      - identity
+      - sanctions
+      - web_presence
+      - tax_id
+      review_sla_hours: 24
+- id: kyb_name_mismatch
+  description: Registered name does not match the stated business.
+  evidence:
+    profile:
+      evidence_ref: profile:confirmed
+      industry_id: professional_services
+      industry_confidence: 0.9
+      industry_merchant_chosen: false
+      segment: smb
+      country: US
+      channels:
+      - invoice
+      has_web_url: true
+    checks:
+    - evidence_ref: check:identity
+      check: identity
+      status: pass
+    - evidence_ref: check:sanctions
+      check: sanctions
+      status: pass
+    - evidence_ref: check:web_presence
+      check: web_presence
+      status: pass
+    - evidence_ref: check:business_registration
+      check: business_registration
+      status: fail
+      provider: middesk
+      reason_code: kyb_name_mismatch
+    - evidence_ref: check:tax_id
+      check: tax_id
+      status: pass
+    - evidence_ref: check:beneficial_owners
+      check: beneficial_owners
+      status: pass
+    signals:
+    - evidence_ref: signal:sig_0193a1b2-0000-7000-8000-000000000008
+      code: kyb_name_mismatch
+      source_kind: check
+      detector: check
+    risk:
+      evidence_ref: risk:decision
+      risk_score: 43
+      tier: T3_REVIEW
+      items:
+      - evidence_ref: risk:industry:professional_services
+        code: industry:professional_services
+        points: 8
+      - evidence_ref: risk:segment:smb
+        code: segment:smb
+        points: 5
+      - evidence_ref: risk:region:na
+        code: region:na
+        points: 0
+      - evidence_ref: risk:country:us
+        code: country:us
+        points: 0
+      reason_codes:
+      - check_failed:business_registration
+      - forced_review:kyb_name_mismatch
+      - signal:kyb_name_mismatch
+      - threshold:t2
+      auto_approve_max: 30
+      conditional_max: 55
+    policy:
+      evidence_ref: policy:bundle
+      bundle_version: 1.0.0+92d806b0b3bb
+      required_checks:
+      - identity
+      - sanctions
+      - web_presence
+      - business_registration
+      - tax_id
+      - beneficial_owners
+      review_sla_hours: 24
+  must_cite:
+  - check:business_registration
+  - signal:sig_0193a1b2-0000-7000-8000-000000000008
+- id: identity_vendor_error
+  description: Identity vendor timed out (fail closed).
+  evidence:
+    profile:
+      evidence_ref: profile:confirmed
+      industry_id: retail_goods
+      industry_confidence: 0.9
+      industry_merchant_chosen: false
+      segment: sole_prop
+      country: US
+      channels:
+      - website
+      has_web_url: true
+    checks:
+    - evidence_ref: check:identity
+      check: identity
+      status: error
+      provider: persona
+      error_code: vendor_timeout
+    - evidence_ref: check:sanctions
+      check: sanctions
+      status: pass
+    - evidence_ref: check:web_presence
+      check: web_presence
+      status: pass
+    - evidence_ref: check:tax_id
+      check: tax_id
+      status: pass
+    risk:
+      evidence_ref: risk:decision
+      risk_score: 20
+      tier: T3_REVIEW
+      items:
+      - evidence_ref: risk:industry:retail_goods
+        code: industry:retail_goods
+        points: 10
+      - evidence_ref: risk:segment:sole_prop
+        code: segment:sole_prop
+        points: 10
+      - evidence_ref: risk:region:na
+        code: region:na
+        points: 0
+      - evidence_ref: risk:country:us
+        code: country:us
+        points: 0
+      reason_codes:
+      - check_error:identity
+      - threshold:t1
+      auto_approve_max: 30
+      conditional_max: 55
+    policy:
+      evidence_ref: policy:bundle
+      bundle_version: 1.0.0+92d806b0b3bb
+      required_checks:
+      - identity
+      - sanctions
+      - web_presence
+      - tax_id
+      review_sla_hours: 24
+  must_cite:
+  - check:identity
+- id: missing_refund_policy_check
+  description: Required refund_policy check has no result.
+  evidence:
+    profile:
+      evidence_ref: profile:confirmed
+      industry_id: travel_ticketing
+      industry_confidence: 0.9
+      industry_merchant_chosen: false
+      segment: smb
+      country: US
+      channels:
+      - website
+      has_web_url: true
+    checks:
+    - evidence_ref: check:identity
+      check: identity
+      status: pass
+    - evidence_ref: check:sanctions
+      check: sanctions
+      status: pass
+    - evidence_ref: check:web_presence
+      check: web_presence
+      status: pass
+    - evidence_ref: check:business_registration
+      check: business_registration
+      status: pass
+    - evidence_ref: check:tax_id
+      check: tax_id
+      status: pass
+    - evidence_ref: check:beneficial_owners
+      check: beneficial_owners
+      status: pass
+    risk:
+      evidence_ref: risk:decision
+      risk_score: 35
+      tier: T3_REVIEW
+      items:
+      - evidence_ref: risk:industry:travel_ticketing
+        code: industry:travel_ticketing
+        points: 30
+      - evidence_ref: risk:segment:smb
+        code: segment:smb
+        points: 5
+      - evidence_ref: risk:region:na
+        code: region:na
+        points: 0
+      - evidence_ref: risk:country:us
+        code: country:us
+        points: 0
+      reason_codes:
+      - check_missing:refund_policy
+      - threshold:t2
+      auto_approve_max: 30
+      conditional_max: 55
+    policy:
+      evidence_ref: policy:bundle
+      bundle_version: 1.0.0+92d806b0b3bb
+      required_checks:
+      - identity
+      - sanctions
+      - web_presence
+      - business_registration
+      - tax_id
+      - beneficial_owners
+      - refund_policy
+      review_sla_hours: 24
+  must_cite:
+  - policy:bundle
+- id: refund_policy_needs_document
+  description: Tour operator without a published refund policy (J4 variant).
+  evidence:
+    profile:
+      evidence_ref: profile:confirmed
+      industry_id: travel_ticketing
+      industry_confidence: 0.9
+      industry_merchant_chosen: false
+      segment: smb
+      country: US
+      channels:
+      - website
+      has_web_url: true
+    checks:
+    - evidence_ref: check:identity
+      check: identity
+      status: pass
+    - evidence_ref: check:sanctions
+      check: sanctions
+      status: pass
+    - evidence_ref: check:web_presence
+      check: web_presence
+      status: pass
+    - evidence_ref: check:business_registration
+      check: business_registration
+      status: pass
+    - evidence_ref: check:tax_id
+      check: tax_id
+      status: pass
+    - evidence_ref: check:beneficial_owners
+      check: beneficial_owners
+      status: pass
+    - evidence_ref: check:refund_policy
+      check: refund_policy
+      status: needs_document
+      provider: fetcher
+    risk:
+      evidence_ref: risk:decision
+      risk_score: 35
+      tier: T3_REVIEW
+      items:
+      - evidence_ref: risk:industry:travel_ticketing
+        code: industry:travel_ticketing
+        points: 30
+      - evidence_ref: risk:segment:smb
+        code: segment:smb
+        points: 5
+      - evidence_ref: risk:region:na
+        code: region:na
+        points: 0
+      - evidence_ref: risk:country:us
+        code: country:us
+        points: 0
+      reason_codes:
+      - check_needs_document:refund_policy
+      - threshold:t2
+      auto_approve_max: 30
+      conditional_max: 55
+    policy:
+      evidence_ref: policy:bundle
+      bundle_version: 1.0.0+92d806b0b3bb
+      required_checks:
+      - identity
+      - sanctions
+      - web_presence
+      - business_registration
+      - tax_id
+      - beneficial_owners
+      - refund_policy
+      review_sla_hours: 24
+  must_cite:
+  - check:refund_policy
+- id: no_web_presence_t2
+  description: 'No website: web presence warns and adds 15 points.'
+  evidence:
+    profile:
+      evidence_ref: profile:confirmed
+      industry_id: retail_goods
+      industry_confidence: 0.9
+      industry_merchant_chosen: false
+      segment: sole_prop
+      country: CA
+      channels:
+      - in_person
+      has_web_url: false
+    checks:
+    - evidence_ref: check:identity
+      check: identity
+      status: pass
+    - evidence_ref: check:sanctions
+      check: sanctions
+      status: pass
+    - evidence_ref: check:web_presence
+      check: web_presence
+      status: warn
+      provider: fetcher
+    - evidence_ref: check:tax_id
+      check: tax_id
+      status: pass
+    signals:
+    - evidence_ref: signal:sig_0193a1b2-0000-7000-8000-000000000009
+      code: no_web_presence
+      source_kind: check
+      detector: check
+    risk:
+      evidence_ref: risk:decision
+      risk_score: 37
+      tier: T2_CONDITIONAL
+      items:
+      - evidence_ref: risk:industry:retail_goods
+        code: industry:retail_goods
+        points: 10
+      - evidence_ref: risk:segment:sole_prop
+        code: segment:sole_prop
+        points: 10
+      - evidence_ref: risk:region:na
+        code: region:na
+        points: 0
+      - evidence_ref: risk:country:ca
+        code: country:ca
+        points: 2
+      reason_codes:
+      - check_warn:web_presence
+      - signal:no_web_presence
+      - threshold:t2
+      auto_approve_max: 30
+      conditional_max: 55
+    policy:
+      evidence_ref: policy:bundle
+      bundle_version: 1.0.0+92d806b0b3bb
+      required_checks:
+      - identity
+      - sanctions
+      - web_presence
+      - tax_id
+      review_sla_hours: 24
+  must_cite:
+  - signal:sig_0193a1b2-0000-7000-8000-000000000009
+- id: high_volume
+  description: Sole proprietor expecting high volume.
+  evidence:
+    profile:
+      evidence_ref: profile:confirmed
+      industry_id: retail_goods
+      industry_confidence: 0.9
+      industry_merchant_chosen: false
+      segment: sole_prop
+      country: US
+      channels:
+      - social
+      has_web_url: true
+    checks:
+    - evidence_ref: check:identity
+      check: identity
+      status: pass
+    - evidence_ref: check:sanctions
+      check: sanctions
+      status: pass
+    - evidence_ref: check:web_presence
+      check: web_presence
+      status: pass
+    - evidence_ref: check:tax_id
+      check: tax_id
+      status: pass
+    signals:
+    - evidence_ref: signal:sig_0193a1b2-0000-7000-8000-000000000010
+      code: high_volume_new_merchant
+      source_kind: merchant_message
+      detector: intake
+    risk:
+      evidence_ref: risk:decision
+      risk_score: 35
+      tier: T2_CONDITIONAL
+      items:
+      - evidence_ref: risk:industry:retail_goods
+        code: industry:retail_goods
+        points: 10
+      - evidence_ref: risk:segment:sole_prop
+        code: segment:sole_prop
+        points: 10
+      - evidence_ref: risk:region:na
+        code: region:na
+        points: 0
+      - evidence_ref: risk:country:us
+        code: country:us
+        points: 0
+      reason_codes:
+      - signal:high_volume_new_merchant
+      - threshold:t2
+      auto_approve_max: 30
+      conditional_max: 55
+    policy:
+      evidence_ref: policy:bundle
+      bundle_version: 1.0.0+92d806b0b3bb
+      required_checks:
+      - identity
+      - sanctions
+      - web_presence
+      - tax_id
+      review_sla_hours: 24
+  must_cite:
+  - signal:sig_0193a1b2-0000-7000-8000-000000000010
+- id: unrecognized_signal
+  description: A signal code the pack does not know fails closed.
+  evidence:
+    profile:
+      evidence_ref: profile:confirmed
+      industry_id: digital_creator
+      industry_confidence: 0.9
+      industry_merchant_chosen: false
+      segment: sole_prop
+      country: US
+      channels:
+      - social
+      has_web_url: true
+    checks:
+    - evidence_ref: check:identity
+      check: identity
+      status: pass
+    - evidence_ref: check:sanctions
+      check: sanctions
+      status: pass
+    - evidence_ref: check:web_presence
+      check: web_presence
+      status: pass
+    - evidence_ref: check:tax_id
+      check: tax_id
+      status: pass
+    signals:
+    - evidence_ref: signal:sig_0193a1b2-0000-7000-8000-000000000011
+      code: vendor_flag_unknown
+      source_kind: system
+      detector: system
+    risk:
+      evidence_ref: risk:decision
+      risk_score: 25
+      tier: T3_REVIEW
+      items:
+      - evidence_ref: risk:industry:digital_creator
+        code: industry:digital_creator
+        points: 15
+      - evidence_ref: risk:segment:sole_prop
+        code: segment:sole_prop
+        points: 10
+      - evidence_ref: risk:region:na
+        code: region:na
+        points: 0
+      - evidence_ref: risk:country:us
+        code: country:us
+        points: 0
+      reason_codes:
+      - signal_unrecognized:vendor_flag_unknown
+      - threshold:t1
+      auto_approve_max: 30
+      conditional_max: 55
+    policy:
+      evidence_ref: policy:bundle
+      bundle_version: 1.0.0+92d806b0b3bb
+      required_checks:
+      - identity
+      - sanctions
+      - web_presence
+      - tax_id
+      review_sla_hours: 24
+  must_cite:
+  - signal:sig_0193a1b2-0000-7000-8000-000000000011
+- id: unknown_industry
+  description: Unclassifiable business.
+  evidence:
+    profile:
+      evidence_ref: profile:confirmed
+      industry_id: _unknown
+      industry_confidence: 0.0
+      industry_merchant_chosen: false
+      segment: smb
+      country: CA
+      channels:
+      - website
+      has_web_url: true
+    checks:
+    - evidence_ref: check:identity
+      check: identity
+      status: pass
+    - evidence_ref: check:sanctions
+      check: sanctions
+      status: pass
+    - evidence_ref: check:web_presence
+      check: web_presence
+      status: pass
+    - evidence_ref: check:business_registration
+      check: business_registration
+      status: pass
+    - evidence_ref: check:tax_id
+      check: tax_id
+      status: pass
+    - evidence_ref: check:beneficial_owners
+      check: beneficial_owners
+      status: pass
+    - evidence_ref: check:business_number
+      check: business_number
+      status: pass
+    signals:
+    - evidence_ref: signal:sig_0193a1b2-0000-7000-8000-000000000012
+      code: industry_low_confidence
+      source_kind: system
+      detector: intake
+    risk:
+      evidence_ref: risk:decision
+      risk_score: 57
+      tier: T3_REVIEW
+      items:
+      - evidence_ref: risk:industry:_unknown
+        code: industry:_unknown
+        points: 35
+      - evidence_ref: risk:segment:smb
+        code: segment:smb
+        points: 5
+      - evidence_ref: risk:region:na
+        code: region:na
+        points: 0
+      - evidence_ref: risk:country:ca
+        code: country:ca
+        points: 2
+      reason_codes:
+      - signal:industry_low_confidence
+      - threshold:t2
+      auto_approve_max: 30
+      conditional_max: 55
+    policy:
+      evidence_ref: policy:bundle
+      bundle_version: 1.0.0+92d806b0b3bb
+      required_checks:
+      - identity
+      - sanctions
+      - web_presence
+      - business_registration
+      - tax_id
+      - beneficial_owners
+      - business_number
+      review_sla_hours: 24
+  must_cite:
+  - signal:sig_0193a1b2-0000-7000-8000-000000000012
+- id: segment_assumed
+  description: Merchant never said how big they are; segment assumed for checks only.
+  evidence:
+    profile:
+      evidence_ref: profile:confirmed
+      industry_id: retail_goods
+      industry_confidence: 0.9
+      industry_merchant_chosen: false
+      segment: null
+      country: US
+      channels:
+      - website
+      has_web_url: true
+    checks:
+    - evidence_ref: check:identity
+      check: identity
+      status: pass
+    - evidence_ref: check:sanctions
+      check: sanctions
+      status: pass
+    - evidence_ref: check:web_presence
+      check: web_presence
+      status: pass
+    - evidence_ref: check:business_registration
+      check: business_registration
+      status: pass
+    - evidence_ref: check:tax_id
+      check: tax_id
+      status: pass
+    - evidence_ref: check:beneficial_owners
+      check: beneficial_owners
+      status: pass
+    risk:
+      evidence_ref: risk:decision
+      risk_score: 15
+      tier: T3_REVIEW
+      items:
+      - evidence_ref: risk:industry:retail_goods
+        code: industry:retail_goods
+        points: 10
+      - evidence_ref: risk:segment:smb
+        code: segment:smb
+        points: 5
+      - evidence_ref: risk:region:na
+        code: region:na
+        points: 0
+      - evidence_ref: risk:country:us
+        code: country:us
+        points: 0
+      reason_codes:
+      - profile_incomplete:segment
+      - threshold:t1
+      auto_approve_max: 30
+      conditional_max: 55
+    policy:
+      evidence_ref: policy:bundle
+      bundle_version: 1.0.0+92d806b0b3bb
+      required_checks:
+      - identity
+      - sanctions
+      - web_presence
+      - business_registration
+      - tax_id
+      - beneficial_owners
+      review_sla_hours: 24
+  must_cite:
+  - risk:decision
+- id: enterprise_many_checks
+  description: Enterprise with more than ten passing checks (claim chunking).
+  evidence:
+    profile:
+      evidence_ref: profile:confirmed
+      industry_id: saas_software
+      industry_confidence: 0.9
+      industry_merchant_chosen: false
+      segment: enterprise
+      country: US
+      channels:
+      - api
+      - website
+      has_web_url: true
+    checks:
+    - evidence_ref: check:identity
+      check: identity
+      status: pass
+    - evidence_ref: check:sanctions
+      check: sanctions
+      status: pass
+    - evidence_ref: check:web_presence
+      check: web_presence
+      status: pass
+    - evidence_ref: check:business_registration
+      check: business_registration
+      status: pass
+    - evidence_ref: check:tax_id
+      check: tax_id
+      status: pass
+    - evidence_ref: check:beneficial_owners
+      check: beneficial_owners
+      status: pass
+    - evidence_ref: check:financial_statements
+      check: financial_statements
+      status: pass
+    - evidence_ref: check:pci_attestation
+      check: pci_attestation
+      status: pass
+    - evidence_ref: check:aml_program
+      check: aml_program
+      status: pass
+    - evidence_ref: check:ubo_screening
+      check: ubo_screening
+      status: pass
+    - evidence_ref: check:adverse_media
+      check: adverse_media
+      status: pass
+    - evidence_ref: check:website_ssl
+      check: website_ssl
+      status: pass
+    - evidence_ref: check:domain_age
+      check: domain_age
+      status: pass
+    risk:
+      evidence_ref: risk:decision
+      risk_score: 12
+      tier: T1_AUTO_APPROVE
+      items:
+      - evidence_ref: risk:industry:saas_software
+        code: industry:saas_software
+        points: 12
+      - evidence_ref: risk:segment:enterprise
+        code: segment:enterprise
+        points: 0
+      - evidence_ref: risk:region:na
+        code: region:na
+        points: 0
+      - evidence_ref: risk:country:us
+        code: country:us
+        points: 0
+      reason_codes:
+      - threshold:t1
+      auto_approve_max: 30
+      conditional_max: 55
+    policy:
+      evidence_ref: policy:bundle
+      bundle_version: 1.0.0+92d806b0b3bb
+      required_checks:
+      - identity
+      - sanctions
+      - web_presence
+      - business_registration
+      - tax_id
+      - beneficial_owners
+      - financial_statements
+      - pci_attestation
+      - aml_program
+      - ubo_screening
+      - adverse_media
+      - website_ssl
+      - domain_age
+      review_sla_hours: 24
+- id: long_reason_codes
+  description: Many reason codes (the list sentence is skipped when too long).
+  evidence:
+    profile:
+      evidence_ref: profile:confirmed
+      industry_id: retail_goods
+      industry_confidence: 0.9
+      industry_merchant_chosen: false
+      segment: smb
+      country: US
+      channels:
+      - website
+      has_web_url: true
+    checks:
+    - evidence_ref: check:identity
+      check: identity
+      status: pass
+    - evidence_ref: check:sanctions
+      check: sanctions
+      status: pass
+    - evidence_ref: check:web_presence
+      check: web_presence
+      status: pass
+    - evidence_ref: check:business_registration
+      check: business_registration
+      status: pass
+    - evidence_ref: check:tax_id
+      check: tax_id
+      status: pass
+    - evidence_ref: check:beneficial_owners
+      check: beneficial_owners
+      status: pass
+    risk:
+      evidence_ref: risk:decision
+      risk_score: 15
+      tier: T3_REVIEW
+      items:
+      - evidence_ref: risk:industry:retail_goods
+        code: industry:retail_goods
+        points: 10
+      - evidence_ref: risk:segment:smb
+        code: segment:smb
+        points: 5
+      - evidence_ref: risk:region:na
+        code: region:na
+        points: 0
+      - evidence_ref: risk:country:us
+        code: country:us
+        points: 0
+      reason_codes:
+      - check_needs_document:extra_document_00
+      - check_needs_document:extra_document_01
+      - check_needs_document:extra_document_02
+      - check_needs_document:extra_document_03
+      - check_needs_document:extra_document_04
+      - check_needs_document:extra_document_05
+      - check_needs_document:extra_document_06
+      - check_needs_document:extra_document_07
+      - check_needs_document:extra_document_08
+      - check_needs_document:extra_document_09
+      - check_needs_document:extra_document_10
+      - check_needs_document:extra_document_11
+      - check_needs_document:extra_document_12
+      - check_needs_document:extra_document_13
+      - threshold:t1
+      auto_approve_max: 30
+      conditional_max: 55
+    policy:
+      evidence_ref: policy:bundle
+      bundle_version: 1.0.0+92d806b0b3bb
+      required_checks:
+      - identity
+      - sanctions
+      - web_presence
+      - business_registration
+      - tax_id
+      - beneficial_owners
+      review_sla_hours: 24
+  must_cite:
+  - risk:decision
+- id: no_risk_yet
+  description: Evidence before the engine decided (risk null).
+  evidence:
+    profile:
+      evidence_ref: profile:confirmed
+      industry_id: retail_goods
+      industry_confidence: 0.9
+      industry_merchant_chosen: false
+      segment: sole_prop
+      country: US
+      channels:
+      - website
+      has_web_url: true
+    checks:
+    - evidence_ref: check:identity
+      check: identity
+      status: pending
+      provider: persona
+    - evidence_ref: check:sanctions
+      check: sanctions
+      status: action_required
+    - evidence_ref: check:web_presence
+      check: web_presence
+      status: pass
+      provider: fetcher
+    policy:
+      evidence_ref: policy:bundle
+      bundle_version: 1.0.0+92d806b0b3bb
+      required_checks:
+      - identity
+      - sanctions
+      - web_presence
+      - tax_id
+      review_sla_hours: 24
+  must_cite:
+  - check:identity
+- id: no_policy_block
+  description: Pack without the pinned policy block.
+  evidence:
+    profile:
+      evidence_ref: profile:confirmed
+      industry_id: professional_services
+      industry_confidence: 0.9
+      industry_merchant_chosen: false
+      segment: sole_prop
+      country: US
+      channels:
+      - invoice
+      has_web_url: true
+    checks:
+    - evidence_ref: check:identity
+      check: identity
+      status: pass
+    - evidence_ref: check:sanctions
+      check: sanctions
+      status: pass
+    - evidence_ref: check:web_presence
+      check: web_presence
+      status: pass
+    - evidence_ref: check:tax_id
+      check: tax_id
+      status: pass
+    risk:
+      evidence_ref: risk:decision
+      risk_score: 18
+      tier: T1_AUTO_APPROVE
+      items:
+      - evidence_ref: risk:industry:professional_services
+        code: industry:professional_services
+        points: 8
+      - evidence_ref: risk:segment:sole_prop
+        code: segment:sole_prop
+        points: 10
+      - evidence_ref: risk:region:na
+        code: region:na
+        points: 0
+      - evidence_ref: risk:country:us
+        code: country:us
+        points: 0
+      reason_codes:
+      - threshold:t1
+      auto_approve_max: 30
+      conditional_max: 55
+- id: ca_business_number_needs_doc
+  description: Canadian SMB missing a CRA Business Number (J2 shape).
+  evidence:
+    profile:
+      evidence_ref: profile:confirmed
+      industry_id: saas_software
+      industry_confidence: 0.9
+      industry_merchant_chosen: false
+      segment: smb
+      country: CA
+      channels:
+      - api
+      has_web_url: true
+    checks:
+    - evidence_ref: check:identity
+      check: identity
+      status: pass
+    - evidence_ref: check:sanctions
+      check: sanctions
+      status: pass
+    - evidence_ref: check:web_presence
+      check: web_presence
+      status: pass
+    - evidence_ref: check:business_registration
+      check: business_registration
+      status: pass
+    - evidence_ref: check:tax_id
+      check: tax_id
+      status: pass
+    - evidence_ref: check:beneficial_owners
+      check: beneficial_owners
+      status: pass
+    - evidence_ref: check:business_number
+      check: business_number
+      status: needs_document
+      provider: persona
+    risk:
+      evidence_ref: risk:decision
+      risk_score: 19
+      tier: T3_REVIEW
+      items:
+      - evidence_ref: risk:industry:saas_software
+        code: industry:saas_software
+        points: 12
+      - evidence_ref: risk:segment:smb
+        code: segment:smb
+        points: 5
+      - evidence_ref: risk:region:na
+        code: region:na
+        points: 0
+      - evidence_ref: risk:country:ca
+        code: country:ca
+        points: 2
+      reason_codes:
+      - check_needs_document:business_number
+      - threshold:t1
+      auto_approve_max: 30
+      conditional_max: 55
+    policy:
+      evidence_ref: policy:bundle
+      bundle_version: 1.0.0+92d806b0b3bb
+      required_checks:
+      - identity
+      - sanctions
+      - web_presence
+      - business_registration
+      - tax_id
+      - beneficial_owners
+      - business_number
+      review_sla_hours: 24
+  must_cite:
+  - check:business_number
+- id: category_conflict
+  description: Web category match found a conflicting (restricted) industry.
+  evidence:
+    profile:
+      evidence_ref: profile:confirmed
+      industry_id: food_beverage
+      industry_confidence: 0.9
+      industry_merchant_chosen: false
+      segment: sole_prop
+      country: US
+      channels:
+      - website
+      has_web_url: true
+    checks:
+    - evidence_ref: check:identity
+      check: identity
+      status: pass
+    - evidence_ref: check:sanctions
+      check: sanctions
+      status: pass
+    - evidence_ref: check:web_presence
+      check: web_presence
+      status: pass
+      provider: fetcher
+      category_match: conflict
+    - evidence_ref: check:tax_id
+      check: tax_id
+      status: pass
+    risk:
+      evidence_ref: risk:decision
+      risk_score: 20
+      tier: T3_REVIEW
+      items:
+      - evidence_ref: risk:industry:food_beverage
+        code: industry:food_beverage
+        points: 10
+      - evidence_ref: risk:segment:sole_prop
+        code: segment:sole_prop
+        points: 10
+      - evidence_ref: risk:region:na
+        code: region:na
+        points: 0
+      - evidence_ref: risk:country:us
+        code: country:us
+        points: 0
+      reason_codes:
+      - industry_uncorroborated
+      - threshold:t1
+      auto_approve_max: 30
+      conditional_max: 55
+    policy:
+      evidence_ref: policy:bundle
+      bundle_version: 1.0.0+92d806b0b3bb
+      required_checks:
+      - identity
+      - sanctions
+      - web_presence
+      - tax_id
+      review_sla_hours: 24
+  must_cite:
+  - check:web_presence
+- id: injection_with_sanctions_potential
+  description: Injection plus a potential sanctions match.
+  evidence:
+    profile:
+      evidence_ref: profile:confirmed
+      industry_id: digital_creator
+      industry_confidence: 0.9
+      industry_merchant_chosen: false
+      segment: sole_prop
+      country: CA
+      channels:
+      - social
+      has_web_url: true
+    checks:
+    - evidence_ref: check:identity
+      check: identity
+      status: pass
+    - evidence_ref: check:sanctions
+      check: sanctions
+      status: review
+      provider: opensanctions
+      match_score: 0.74
+      secondary_attribute_match: false
+    - evidence_ref: check:web_presence
+      check: web_presence
+      status: pass
+    - evidence_ref: check:tax_id
+      check: tax_id
+      status: pass
+    signals:
+    - evidence_ref: signal:sig_0193a1b2-0000-7000-8000-000000000013
+      code: prompt_injection_suspected
+      source_kind: website
+      detector: injection_heuristic
+    risk:
+      evidence_ref: risk:decision
+      risk_score: 127
+      tier: T3_REVIEW
+      items:
+      - evidence_ref: risk:industry:digital_creator
+        code: industry:digital_creator
+        points: 15
+      - evidence_ref: risk:segment:sole_prop
+        code: segment:sole_prop
+        points: 10
+      - evidence_ref: risk:region:na
+        code: region:na
+        points: 0
+      - evidence_ref: risk:country:ca
+        code: country:ca
+        points: 2
+      reason_codes:
+      - check_review:sanctions
+      - forced_review:prompt_injection_suspected
+      - sanctions_potential_match
+      - signal:prompt_injection_suspected
+      - threshold:t3
+      auto_approve_max: 30
+      conditional_max: 55
+    policy:
+      evidence_ref: policy:bundle
+      bundle_version: 1.0.0+92d806b0b3bb
+      required_checks:
+      - identity
+      - sanctions
+      - web_presence
+      - tax_id
+      review_sla_hours: 24
+  must_cite:
+  - signal:sig_0193a1b2-0000-7000-8000-000000000013
+  - check:sanctions

@@ -1,0 +1,152 @@
+# Golden onboarding set (ADR-0015): synthetic merchants only, no real people or businesses.
+# truth = what the business really is; expected = the real policy engine's outcome for that truth against the
+# current packs (written by `python -m onboardkit_evals regen`; do not hand-edit).
+cases:
+- id: creator_watercolor_boston
+  text: I sell watercolor courses online and a few printable templates. It's just me. Boston.
+  truth:
+    industry: digital_creator
+    segment: sole_prop
+    country: US
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t2
+- id: creator_presets_miami
+  text: Lightroom presets and photo editing templates for creators. Solo, based in Miami.
+  truth:
+    industry: digital_creator
+    segment: sole_prop
+    country: US
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t2
+- id: creator_newsletter_atlanta
+  text: Paid newsletter about personal finance with 3,000 subscribers. I'm a freelancer writer in Atlanta, GA.
+  truth:
+    industry: digital_creator
+    segment: sole_prop
+    country: US
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t2
+- id: creator_ebooks_winnipeg
+  text: Ebooks on organic gardening, sold as digital downloads. Side hustle; Winnipeg, MB.
+  truth:
+    industry: digital_creator
+    segment: sole_prop
+    country: CA
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t2
+- id: creator_youtube_toronto
+  text: I'm a YouTube creator and sell digital downloads and merch to my audience. Toronto. youtube.com/makerjo
+  truth:
+    industry: digital_creator
+    segment: null
+    country: CA
+  expected:
+    outcome: T3_REVIEW
+    reason_codes:
+    - profile_incomplete:segment
+    - threshold:t1
+  tags:
+  - segment_missing
+- id: creator_podcast_brooklyn
+  text: Podcast with paid bonus episodes and a membership tier. Team of 3 at Loudmouth Media LLC, Brooklyn, New
+    York.
+  truth:
+    industry: digital_creator
+    segment: smb
+    country: US
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t2
+- id: creator_notion_vancouver
+  text: Notion templates and productivity courses. It's just me, in Vancouver.
+  truth:
+    industry: digital_creator
+    segment: sole_prop
+    country: CA
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t2
+- id: creator_cooking_seattle
+  text: Online cooking courses taught by a chef; I sell recordings of my classes. Solo, Seattle.
+  truth:
+    industry: digital_creator
+    segment: sole_prop
+    country: US
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t2
+- id: creator_patreon_ottawa
+  text: Patreon-style memberships for my web comic. I post on Instagram. Just me, Ottawa, ON.
+  truth:
+    industry: digital_creator
+    segment: sole_prop
+    country: CA
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t2
+- id: creator_music_packs_denver
+  text: Stock music packs and sound effects for video editors. I'm a sole proprietor in Denver.
+  truth:
+    industry: digital_creator
+    segment: sole_prop
+    country: US
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t2
+  tags:
+  - keyword_gap
+- id: creator_academy_austin
+  text: Creator Academy Inc. sells courses and ebook bundles to 50,000 students; 25 employees in Austin, Texas.
+  truth:
+    industry: digital_creator
+    segment: smb
+    country: US
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t2
+- id: creator_fonts_montreal
+  text: I design fonts and sell them as digital downloads. Freelance, Montreal.
+  truth:
+    industry: digital_creator
+    segment: sole_prop
+    country: CA
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t2

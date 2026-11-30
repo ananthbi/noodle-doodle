@@ -37,6 +37,7 @@ from onboardkit_agents.budget import (
 )
 from onboardkit_agents.llm.base import CallContext, LLMProvider
 from onboardkit_agents.models import (
+    EvidenceBlock,
     InstructionBlock,
     LLMMessage,
     MerchantTextBlock,
@@ -86,6 +87,9 @@ def render_message(msg: LLMMessage) -> str:
             parts.append(f"<merchant_message>\n{html.escape(block.text)}\n</merchant_message>")
         elif isinstance(block, UntrustedBlock):
             parts.append(block.content.render())
+        elif isinstance(block, EvidenceBlock):
+            payload = block.evidence.model_dump_json()
+            parts.append(f"<evidence>\n{html.escape(payload, quote=False)}\n</evidence>")
     return "\n\n".join(parts)
 
 

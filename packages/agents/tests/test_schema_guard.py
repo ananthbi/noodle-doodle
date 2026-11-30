@@ -14,13 +14,21 @@ from onboardkit_agents.models import (
     ProfileDraft,
     ProfileExtraction,
 )
+from onboardkit_agents.summary import ReviewerSummary, SummaryDraft
 
 FORBIDDEN = re.compile(
     r"(decision|decide|tier|score|risk|limit|approv|declin|reject|verdict|outcome|reserve|"
     r"payout|sanction|allow|block|policy)",
     re.IGNORECASE,
 )
-LLM_SCHEMAS: list[type[BaseModel]] = [ProfileExtraction, ProfileDraft, IntegrationRecommendation]
+LLM_SCHEMAS: list[type[BaseModel]] = [
+    ProfileExtraction,
+    ProfileDraft,
+    IntegrationRecommendation,
+    # Reviewer copilot (M2): the model fills SummaryDraft; ReviewerSummary is what is served.
+    SummaryDraft,
+    ReviewerSummary,
+]
 
 
 def _property_names(node: Any) -> set[str]:

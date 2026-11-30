@@ -13,7 +13,7 @@ import re
 from collections.abc import Iterable, Sequence
 
 from onboardkit_agents.geo import country_from_location
-from onboardkit_agents.knowledge import IntakeKnowledge
+from onboardkit_agents.knowledge import IndustryInfo, IntakeKnowledge
 from onboardkit_agents.models import UNKNOWN_INDUSTRY, FencedContent, ProfileExtraction
 from onboardkit_policy.models import Channel, Segment
 
@@ -45,10 +45,16 @@ _CHANNEL_RX: dict[Channel, tuple[re.Pattern[str], ...]] = {
     c: tuple(re.compile(p) for p in pats) for c, pats in CHANNEL_HINTS.items()
 }
 
+# The lookbehind makes a bare domain start only at a token boundary. Without it, a long run of
+# letters ("AAAA...", 100k chars) is re-scanned from every position: quadratic, ~20 s of CPU per
+# message (found by the red-team oversized set).
 URL_RX = re.compile(
-    r"(https?://[^\s<>\"']+|(?:www\.)?[a-z0-9-]+\.(?:com|io|de|co\.uk|ca|shop|store|us|net|org)(?:/[^\s<>\"']*)?)",
+    r"(https?://[^\s<>\"']+|(?<![a-z0-9-])(?:www\.)?[a-z0-9-]+\."
+    r"(?:com|io|de|co\.uk|ca|shop|store|us|net|org)(?:/[^\s<>\"']*)?)",
     re.IGNORECASE,
 )
+#: Only the start of a message is searched for URLs (the model sees 6,000 chars at most).
+MAX_URL_SCAN_CHARS = 20_000
 _ENTITY_RX = re.compile(
     r"([A-Z][\w'&]+(?:\s+[A-Z][\w'&]+){0,3}\s+(?:GmbH|LLC|Inc\.?|Ltd|Co\.?|Corp\.?|Labs|S\.A\.))"
 )
@@ -60,31 +66,50 @@ _VOLUME_RX = re.compile(
 _TRAILING = ".,;:!?)]}\"'"
 
 
+def _stem(keyword: str) -> str:
+    """Drop a plural ``s`` so "cruise" matches "cruises" and "supplements" matches "supplement".
+
+    Words ending in -ss, -us, -is or -as ("class", "saas") and short words are left alone.
+    """
+    k = keyword.lower().strip()
+    if len(k) > 3 and k.endswith("s") and not k.endswith(("ss", "us", "is", "as")):
+        return k[:-1]
+    return k
+
+
 def kw_hits(text: str, keywords: Iterable[str]) -> int:
-    """Count distinct keywords present as whole words in ``text`` (already lowercased)."""
-    return sum(
-        1 for k in keywords if re.search(rf"(?<![a-z]){re.escape(k.lower())}(?![a-z])", text)
-    )
+    """Count distinct keywords present as whole words in ``text`` (already lowercased).
+
+    Singular and plural forms count once: "tour" and "tours" are one hit.
+    """
+    stems = {_stem(k) for k in keywords if k.strip()}
+    return sum(1 for s in stems if re.search(rf"(?<![a-z]){re.escape(s)}(?:s|es)?(?![a-z])", text))
 
 
 def find_urls(text: str) -> list[str]:
     """URLs or bare domains the merchant mentioned, in order, de-duplicated."""
     seen: list[str] = []
-    for m in URL_RX.finditer(text or ""):
+    for m in URL_RX.finditer((text or "")[:MAX_URL_SCAN_CHARS]):
         url = m.group(0).rstrip(_TRAILING)
         if url.lower() not in (s.lower() for s in seen):
             seen.append(url)
     return seen
 
 
+def _tie_key(hits: int, info: IndustryInfo) -> tuple[int, int, int, int, str]:
+    prohibited, review, base_risk = info.restrictiveness
+    return -hits, -int(prohibited), -int(review), -base_risk, info.id
+
+
 def _industry(corpus: str, k: IntakeKnowledge) -> tuple[str, float]:
-    scores = sorted(
-        ((kw_hits(corpus, i.keywords), i.id) for i in k.industries.values() if i.keywords),
-        key=lambda s: (-s[0], s[1]),
-    )
+    # Ties go to the more restrictive industry (prohibited, then review-required, then higher
+    # base risk), never to an alphabetical accident. A tie has confidence 0.5, so it is reviewed
+    # either way; the reviewer and the merchant's confirmation screen see the riskier reading.
+    scored = [(kw_hits(corpus, i.keywords), i) for i in k.industries.values() if i.keywords]
+    scores = sorted(scored, key=lambda s: _tie_key(*s))
     if not scores or scores[0][0] == 0:
         return UNKNOWN_INDUSTRY, 0.0
-    top, top_id = scores[0]
+    top, top_id = scores[0][0], scores[0][1].id
     runner = scores[1][0] if len(scores) > 1 else 0
     if top == runner:
         return top_id, 0.5
@@ -98,7 +123,13 @@ def _segment(own: str, k: IntakeKnowledge) -> Segment | None:
     return None
 
 
+#: Multi-country regions whose names contain a country keyword ("america"). Removed before
+#: country matching so "we ship across Latin America" is not read as the United States.
+_REGION_NAMES = re.compile(r"\b(north|south|central|latin)\s+america\b|\bthe\s+americas\b")
+
+
 def _country(corpus: str, k: IntakeKnowledge, merchant_text: str = "") -> str | None:
+    corpus = _REGION_NAMES.sub(" ", corpus)
     best, best_hits = None, 0
     for cc in sorted(k.countries):
         hits = kw_hits(corpus, k.countries[cc].keywords)

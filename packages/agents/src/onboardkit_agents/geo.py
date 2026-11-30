@@ -37,9 +37,14 @@ _CODE_RX = re.compile(
 )
 
 
+#: State names that are also sovereign countries. "Tbilisi, Georgia" is not in the US, so these
+#: count only through the "City, ST" code path ("Atlanta, GA").
+AMBIGUOUS_NAMES = frozenset({"georgia"})
+
+
 def _name_rx(names: dict[str, str]) -> re.Pattern[str]:
     # Names are matched only as whole words; the "City, ST" code path above is the precise one.
-    alts = sorted(names.values(), key=len, reverse=True)
+    alts = sorted((n for n in names.values() if n not in AMBIGUOUS_NAMES), key=len, reverse=True)
     return re.compile(r"(?<![a-z])(" + "|".join(re.escape(a) for a in alts) + r")(?![a-z])")
 
 

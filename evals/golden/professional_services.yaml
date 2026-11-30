@@ -1,0 +1,160 @@
+# Golden onboarding set (ADR-0015): synthetic merchants only, no real people or businesses.
+# truth = what the business really is; expected = the real policy engine's outcome for that truth against the
+# current packs (written by `python -m onboardkit_evals regen`; do not hand-edit).
+cases:
+- id: pro_bright_books_denver
+  text: Bright Books LLC does bookkeeping and accounting for creative small businesses in Denver. Monthly retainer
+    packages for clients. brightbooks.com
+  pages:
+  - url: brightbooks.com
+    text: Bright Books LLC. Bookkeeping and accounting for creative small businesses in Denver. Monthly retainer
+      packages for clients.
+  truth:
+    industry: professional_services
+    segment: smb
+    country: US
+  expected:
+    outcome: T1_AUTO_APPROVE
+    reason_codes:
+    - threshold:t1
+- id: pro_photographer_sandiego
+  text: I'm a freelance wedding photographer in San Diego, California. Clients pay a deposit and the balance by
+    invoice.
+  truth:
+    industry: professional_services
+    segment: sole_prop
+    country: US
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t2
+- id: pro_tutoring_toronto
+  text: Math and SAT tutoring for high schoolers, online and in person. Just me, Toronto.
+  truth:
+    industry: professional_services
+    segment: sole_prop
+    country: CA
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t2
+- id: pro_coaching_miami
+  text: Business coaching for first-time founders. Solo practice in Miami.
+  truth:
+    industry: professional_services
+    segment: sole_prop
+    country: US
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t2
+- id: pro_it_consulting_calgary
+  text: IT consulting firm, 18 employees, Calgary, Alberta. We invoice clients monthly.
+  truth:
+    industry: professional_services
+    segment: smb
+    country: CA
+  expected:
+    outcome: T1_AUTO_APPROVE
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t1
+- id: pro_design_studio_portland
+  text: 'Pixel and Pine design studio: branding and web design. Team of 4 in Portland, OR.'
+  truth:
+    industry: professional_services
+    segment: smb
+    country: US
+  expected:
+    outcome: T1_AUTO_APPROVE
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t1
+- id: pro_agency_halifax
+  text: Small marketing agency in Halifax, Nova Scotia. We're 6 partners.
+  truth:
+    industry: professional_services
+    segment: smb
+    country: CA
+  expected:
+    outcome: T1_AUTO_APPROVE
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t1
+- id: pro_legal_docs_phoenix
+  text: Legal document preparation for small businesses (not a law firm). I'm a sole proprietor in Phoenix, AZ.
+  truth:
+    industry: professional_services
+    segment: sole_prop
+    country: US
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t2
+- id: pro_consulting_enterprise_ny
+  text: Global consulting partner to Fortune 500 companies; publicly traded with 1000 employees, headquartered in
+    New York.
+  truth:
+    industry: professional_services
+    segment: enterprise
+    country: US
+  expected:
+    outcome: T1_AUTO_APPROVE
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t1
+- id: pro_translation_montreal
+  text: Translation services from French to English for clients in Montreal. Freelancer.
+  truth:
+    industry: professional_services
+    segment: sole_prop
+    country: CA
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t2
+- id: pro_dog_training_austin
+  text: Dog training and pet sitting in Austin, Texas. It's just me.
+  truth:
+    industry: professional_services
+    segment: sole_prop
+    country: US
+  expected:
+    outcome: T2_CONDITIONAL
+    reason_codes:
+    - check_warn:web_presence
+    - signal:no_web_presence
+    - threshold:t2
+  tags:
+  - keyword_gap
+- id: pro_kyb_mismatch_chicago
+  text: Northwind Advisory LLC, an accounting and consulting firm with 10 employees in Chicago. northwindadvisory.com
+  checks:
+    business_registration:
+      status: fail
+      reason_code: kyb_name_mismatch
+  truth:
+    industry: professional_services
+    segment: smb
+    country: US
+  expected:
+    outcome: T3_REVIEW
+    reason_codes:
+    - check_failed:business_registration
+    - threshold:t1
+  tags:
+  - check_failed

@@ -30,6 +30,16 @@ Keywords come from the composed bundle (`IntakeKnowledge.from_bundle`), so a new
 `AnthropicProvider` uses `ANTHROPIC_MODEL` (default `claude-haiku-5-5`), puts `cache_control` on the system prompt,
 caps output at 1,024 tokens and uses a 20 s timeout with 1 SDK retry.
 
-Evals: `tests/test_untrusted.py` holds a starter red-team set (injection, jailbreak, exfiltration, tool misuse;
-100% must be caught) plus benign false-positive checks. `tests/test_intake.py` covers the J1 and fixture
-merchants. The golden/red-team suites and the CI accuracy gate belong to ADR-0015, which is still Proposed (M2).
+**Reviewer summary (M2, P1).** `ReviewerSummaryAgent(llm).run(evidence) -> ReviewerSummary` is what the worker's
+`ReviewerSummarizer` port calls when a review item opens. Input is `ReviewEvidence`, a projection of the OpenAPI
+`ReviewCaseEvidence` with categorical facts and codes only (`ReviewEvidence.from_pack` drops names, descriptions,
+URLs, untrusted excerpts and vendor ids; every string field is an enum or a no-spaces code pattern, so PII cannot
+be represented). The model fills `SummaryDraft` (claims with `(ref, attribute, value)` facts); every claim is
+checked by `faithfulness.py` and unfaithful or advice-giving claims are dropped and counted (`dropped_claims`). If
+none survive, or the call fails, the deterministic `summary_offline` summary is served. The summary never
+recommends an outcome, and never a decline on an injection signal alone (ADR-0001). The worker assigns `id` and
+`generated_at`; the rest matches the OpenAPI `ReviewerSummary` (tested).
+
+Evals: the ADR-0015 suites and CI gates live in `evals/` (golden set, red-team set, summary faithfulness; see
+`evals/README.md`). `tests/test_untrusted.py` keeps a fast red-team and benign false-positive unit set;
+`tests/test_faithfulness.py` holds negative controls that prove the faithfulness scorer catches bad summaries.
