@@ -13,7 +13,11 @@ from urllib.parse import quote
 
 from onboardkit_policy import CheckResult
 from onboardkit_policy.models import CheckStatus
-from onboardkit_providers.errors import NotFinalError, VendorResponseInvalidError
+from onboardkit_providers.errors import (
+    NotFinalError,
+    VendorResponseInvalidError,
+    VendorUnavailableError,
+)
 from onboardkit_providers.http import VendorHttpClient, json_object
 from onboardkit_providers.ids import idempotency_key
 from onboardkit_providers.models import InquiryRef, KycWebhookEvent
@@ -39,6 +43,54 @@ _VERIFICATION_STATUS: dict[str, CheckStatus] = {
 }
 
 
+def business_checks(body: dict[str, Any], provider: str) -> list[CheckResult]:
+    """CA KYB results from a finished Persona business (KYB) inquiry.
+
+    The merchant completes the business registry lookup, the Business Number and the beneficial
+    owner (UBO / individuals with significant control) collection in Persona's hosted flow, so no
+    raw owner identifiers enter our systems; we keep the inquiry id and statuses only.
+
+    VERIFY IN SANDBOX: the verification type names matched here (``business`` + ``registration`` /
+    ``lookup``; ``business`` + ``tin`` / ``number``) are assumptions from Persona's KYB docs, not
+    yet checked against a recorded sandbox response. Unknown or missing verifications fall back to
+    the inquiry status, and beneficial owners always follow the inquiry status (completion of the
+    hosted UBO step). Any unexpected status is not final or fails closed (review/error -> T3).
+    """
+    data = body.get("data")
+    attrs = data.get("attributes") if isinstance(data, dict) else None
+    status = attrs.get("status") if isinstance(attrs, dict) else None
+    if not isinstance(status, str):
+        raise VendorResponseInvalidError(provider, "get_business_inquiry", "missing status")
+    overall = _INQUIRY_STATUS.get(status)
+    if overall is None:
+        raise NotFinalError(provider, "get_business_inquiry", status)
+    found: dict[str, CheckStatus] = {}
+    included = body.get("included")
+    for item in included if isinstance(included, list) else []:
+        if not isinstance(item, dict):
+            continue
+        vtype = str(item.get("type", "")).lower()
+        item_attrs = item.get("attributes")
+        vstatus = item_attrs.get("status") if isinstance(item_attrs, dict) else None
+        mapped = _VERIFICATION_STATUS.get(str(vstatus))
+        if "business" not in vtype or mapped is None:
+            continue
+        if "registration" in vtype or "lookup" in vtype:
+            found.setdefault("business_registration", mapped)
+        elif "tin" in vtype or "number" in vtype:
+            found.setdefault("business_number", mapped)
+    error = "inquiry_expired" if status == "expired" else None
+    return [
+        check_result(
+            name,
+            found.get(name, overall),
+            provider=provider,
+            error_code=error if name not in found else None,
+        )
+        for name in ("business_registration", "business_number", "beneficial_owners")
+    ]
+
+
 class PersonaKyc:
     name = "persona"
 
@@ -49,35 +101,53 @@ class PersonaKyc:
         template_id: str,
         hosted_base_url: str,
         webhook_secret: str,
+        kyb_template_id: str = "",
     ) -> None:
         self._http = client
         self._template_id = template_id
+        self._kyb_template_id = kyb_template_id
         self._hosted_base = hosted_base_url.rstrip("/")
         self._webhook_secret = webhook_secret
 
-    async def create_inquiry(self, case_id: str, tenant_id: str) -> InquiryRef:
+    async def _create(self, op: str, template_id: str, case_id: str, tenant_id: str) -> InquiryRef:
         resp = await self._http.request(
-            "create_inquiry",
+            op,
             "POST",
             "/api/v1/inquiries",
             json={
                 "data": {
                     "attributes": {
-                        "inquiry-template-id": self._template_id,
+                        "inquiry-template-id": template_id,
                         "reference-id": case_id,
                     }
                 }
             },
-            idempotency_key=idempotency_key("persona.create_inquiry", tenant_id, case_id),
+            idempotency_key=idempotency_key(f"persona.{op}", tenant_id, case_id),
         )
-        data = json_object(resp, self.name, "create_inquiry").get("data")
+        data = json_object(resp, self.name, op).get("data")
         if not isinstance(data, dict) or not isinstance(data.get("id"), str):
-            raise VendorResponseInvalidError(self.name, "create_inquiry", "missing data.id")
+            raise VendorResponseInvalidError(self.name, op, "missing data.id")
         inquiry_id: str = data["id"]
         return InquiryRef(
             id=inquiry_id,
             hosted_url=f"{self._hosted_base}/verify?inquiry-id={quote(inquiry_id)}",
         )
+
+    async def create_inquiry(self, case_id: str, tenant_id: str) -> InquiryRef:
+        return await self._create("create_inquiry", self._template_id, case_id, tenant_id)
+
+    async def create_business_inquiry(self, case_id: str, tenant_id: str) -> InquiryRef:
+        """Hosted Persona KYB inquiry (CA corporations): registry, BN and UBO capture."""
+        if not self._kyb_template_id:
+            raise VendorUnavailableError(
+                self.name, "create_business_inquiry", "PERSONA_KYB_TEMPLATE_ID not set"
+            )
+        return await self._create(
+            "create_business_inquiry", self._kyb_template_id, case_id, tenant_id
+        )
+
+    async def get_business_checks(self, inquiry_id: str) -> list[CheckResult]:
+        return business_checks(await self._fetch(inquiry_id), self.name)
 
     async def _fetch(self, inquiry_id: str) -> dict[str, Any]:
         resp = await self._http.request(

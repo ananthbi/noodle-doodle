@@ -41,6 +41,24 @@ class KycProvider(Protocol):
 
 
 @runtime_checkable
+class HostedKybProvider(Protocol):
+    """Vendor-hosted business verification (Persona KYB for CA corporations, ADR-0008 D7).
+
+    The merchant completes the business registry lookup, Business Number and beneficial-owner
+    capture in the vendor's hosted flow; we keep the inquiry id and statuses only.
+    """
+
+    name: str
+
+    async def create_business_inquiry(self, case_id: str, tenant_id: str) -> InquiryRef: ...
+
+    async def get_business_checks(self, inquiry_id: str) -> list[CheckResult]:
+        """`business_registration`, `business_number`, `beneficial_owners`. Raises
+        `NotFinalError` while the inquiry is in progress."""
+        ...
+
+
+@runtime_checkable
 class SanctionsProvider(Protocol):
     name: str
 
@@ -56,7 +74,8 @@ class KybProvider(Protocol):
     async def verify(self, subject: KybSubject) -> KybRef: ...
 
     async def get_result(self, business_id: str) -> CheckResult:
-        """`business_registration` result. Raises `NotFinalError` while still in review."""
+        """`business_registration` result, with the vendor's normalized `industry_code` when it
+        reports one. Raises `NotFinalError` while still in review."""
         ...
 
 

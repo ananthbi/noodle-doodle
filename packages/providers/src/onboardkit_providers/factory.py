@@ -11,7 +11,8 @@ Least privilege (threat model D4): each service passes the capabilities it uses 
 `sandbox` mode only those are built, so each process needs only its own vendor credentials:
 
 * api: `kyc_webhooks`, `payments_webhooks` (verify and parse Persona/PayPal webhooks)
-* worker: `kyc`, `payments` (create/read Persona inquiries, create PayPal test orders)
+* worker: `kyc`, `kyb`, `payments` (create/read Persona KYC and KYB inquiries, read Middesk
+  results (no PII is sent on a read), create PayPal test orders)
 * vault: `sanctions`, `kyb` (detokenize-and-forward to OpenSanctions/Middesk)
 
 A capability that was not requested is a stub that raises `ProviderConfigError` when used.
@@ -44,6 +45,7 @@ from onboardkit_providers.opensanctions import OpenSanctionsScreening
 from onboardkit_providers.paypal import PayPalPayments
 from onboardkit_providers.persona import PersonaKyc, parse_persona_webhook, persona_headers
 from onboardkit_providers.protocols import (
+    HostedKybProvider,
     KybProvider,
     KycProvider,
     PaymentsProvider,
@@ -61,6 +63,8 @@ PERSONA_HOSTED = "https://inquiry.withpersona.com"
 OPENSANCTIONS_API = "https://api.opensanctions.org"
 MIDDESK_SANDBOX_API = "https://api-sandbox.middesk.com"
 PAYPAL_SANDBOX_API = "https://api-m.sandbox.paypal.com"
+#: The mock vendor server answers inquiries created from this template with KYB verifications.
+MOCK_KYB_TEMPLATE_ID = "itmpl_mock_kyb"
 
 
 class ProviderConfigError(ValueError):
@@ -119,6 +123,16 @@ class PersonaWebhookOnlyKyc(_UnprovisionedKyc):
         return parse_persona_webhook(body)
 
 
+class _UnprovisionedHostedKyb:
+    name = "persona"
+
+    async def create_business_inquiry(self, case_id: str, tenant_id: str) -> InquiryRef:
+        _not_provisioned(self.name, "kyc")
+
+    async def get_business_checks(self, inquiry_id: str) -> list[CheckResult]:
+        _not_provisioned(self.name, "kyc")
+
+
 class _UnprovisionedSanctions:
     name = "opensanctions"
 
@@ -159,6 +173,8 @@ class Providers:
     kyb: KybProvider
     payments: PaymentsProvider
     _clients: list[VendorHttpClient] = field(default_factory=list)
+    #: Hosted business verification (Persona KYB, CA). Shares the Persona `kyc` credentials.
+    kyb_hosted: HostedKybProvider = field(default_factory=_UnprovisionedHostedKyb)
 
     async def aclose(self) -> None:
         for client in self._clients:
@@ -194,7 +210,10 @@ def build_providers(
 
     if s.vendor_mode == "mock" and not s.mock_vendor_url:
         secret = s.mock_secret()
-        return Providers("mock", MockKyc(secret), MockSanctions(), MockKyb(), MockPayments(secret))
+        kyc = MockKyc(secret)
+        return Providers(
+            "mock", kyc, MockSanctions(), MockKyb(), MockPayments(secret), kyb_hosted=kyc
+        )
 
     if s.vendor_mode == "mock":
         base = s.mock_vendor_url.rstrip("/")
@@ -214,18 +233,21 @@ def build_providers(
             webhook_secret=secret,
         )
         pp_c.set_auth_headers(payments.auth_headers)
+        persona = PersonaKyc(
+            persona_c,
+            template_id="itmpl_mock",
+            hosted_base_url=f"{public}/persona",
+            webhook_secret=secret,
+            kyb_template_id=MOCK_KYB_TEMPLATE_ID,
+        )
         return Providers(
             "mock",
-            PersonaKyc(
-                persona_c,
-                template_id="itmpl_mock",
-                hosted_base_url=f"{public}/persona",
-                webhook_secret=secret,
-            ),
+            persona,
             OpenSanctionsScreening(os_c),
             MiddeskKyb(mid_c),
             payments,
             [persona_c, os_c, mid_c, pp_c],
+            kyb_hosted=persona,
         )
 
     return _build_sandbox(s, frozenset(needs), client)
@@ -239,6 +261,7 @@ def _build_sandbox(
     clients: list[VendorHttpClient] = []
 
     kyc: KycProvider = _UnprovisionedKyc()
+    kyb_hosted: HostedKybProvider = _UnprovisionedHostedKyb()
     persona_key = template_id = hook_secret = ""
     if "kyc" in needs:
         persona_key = _secret(s.persona_api_key, "PERSONA_API_KEY")
@@ -256,12 +279,15 @@ def _build_sandbox(
         )
         clients.append(persona_c)
         # Without `kyc_webhooks` the secret is empty and verify_webhook always returns False.
-        kyc = PersonaKyc(
+        # Without PERSONA_KYB_TEMPLATE_ID, hosted KYB fails closed (vendor_unavailable -> T3).
+        persona = PersonaKyc(
             persona_c,
             template_id=template_id,
             hosted_base_url=PERSONA_HOSTED,
             webhook_secret=hook_secret,
+            kyb_template_id=s.persona_kyb_template_id,
         )
+        kyc = kyb_hosted = persona
 
     sanctions: SanctionsProvider = _UnprovisionedSanctions()
     if "sanctions" in needs:
@@ -303,4 +329,4 @@ def _build_sandbox(
         pp_c.set_auth_headers(paypal.auth_headers)
         payments = paypal
 
-    return Providers("sandbox", kyc, sanctions, kyb, payments, clients)
+    return Providers("sandbox", kyc, sanctions, kyb, payments, clients, kyb_hosted=kyb_hosted)

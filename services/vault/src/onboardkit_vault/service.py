@@ -300,7 +300,8 @@ class VaultService:
                         country=parsed.country,
                     )
                 )
-                return result.model_dump(mode="json")
+                # Sanctions results never carry the M2 KYB/web fields; keep the response shape.
+                return result.model_dump(mode="json", exclude={"category_match", "industry_code"})
             assert isinstance(parsed, KybParams)  # noqa: S101 - FORWARD_OPS has two param types
             ref = await self._kyb.verify(
                 KybSubject(external_id=parsed.external_id, state=parsed.state, **values)

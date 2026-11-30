@@ -29,6 +29,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from onboardkit_providers.mock_logic import (
     KYC_OUTCOMES,
     KycOutcome,
+    kyb_naics,
     kyb_status,
     sanctions_hits,
     tin_verification_status,
@@ -147,7 +148,23 @@ def create_app(
             }
         }
         outcome = inq.get("outcome")
-        if outcome is not None:
+        if outcome is not None and inq.get("kyb"):
+            # Hosted KYB (Persona business inquiry): registry lookup + Business Number. UBOs are
+            # collected in the hosted flow and follow the inquiry status.
+            ver = {"approved": "passed", "declined": "failed"}.get(outcome, "requires_retry")
+            body["included"] = [
+                {
+                    "type": "verification/business-registrations-lookup",
+                    "id": f"ver_{inq_id[4:]}r",
+                    "attributes": {"status": ver},
+                },
+                {
+                    "type": "verification/business-tin",
+                    "id": f"ver_{inq_id[4:]}b",
+                    "attributes": {"status": ver},
+                },
+            ]
+        elif outcome is not None:
             gov = "passed" if outcome == "approved" else "failed"
             body["included"] = [
                 {
@@ -171,11 +188,18 @@ def create_app(
     ) -> dict[str, Any]:
         _require_auth(authorization)
         payload = await request.json()
-        ref = str(payload.get("data", {}).get("attributes", {}).get("reference-id", ""))
+        attrs = payload.get("data", {}).get("attributes", {})
+        ref = str(attrs.get("reference-id", ""))
+        kyb = str(attrs.get("inquiry-template-id", "")).endswith("_kyb")
 
         def make() -> str:
             inq_id = "inq_" + secrets.token_hex(10)
-            state.inquiries[inq_id] = {"reference_id": ref, "status": "created", "outcome": None}
+            state.inquiries[inq_id] = {
+                "reference_id": ref,
+                "status": "created",
+                "outcome": None,
+                "kyb": kyb,
+            }
             return inq_id
 
         return inquiry_body(idempotent("persona", idempotency_key, make))
@@ -266,7 +290,8 @@ def create_app(
 
         def make() -> str:
             biz_id = "biz_" + secrets.token_hex(10)
-            state.businesses[biz_id] = {"status": kyb_status(str(payload.get("name", "")))}
+            name = str(payload.get("name", ""))
+            state.businesses[biz_id] = {"status": kyb_status(name), "naics": kyb_naics(name)}
             return biz_id
 
         biz_id = idempotent("middesk", idempotency_key, make)
@@ -280,7 +305,13 @@ def create_app(
         biz = state.businesses.get(business_id)
         if biz is None:
             return JSONResponse({"errors": [{"message": "not found"}]}, status_code=404)
-        return {"object": "business", "id": business_id, "status": biz["status"]}
+        body: dict[str, Any] = {"object": "business", "id": business_id, "status": biz["status"]}
+        if biz.get("naics"):
+            body["industry_classification"] = {
+                "status": "completed",
+                "categories": [{"classification_system": "NAICS", "code": biz["naics"]}],
+            }
+        return body
 
     # ------------------------------------------------------------ PayPal
     @app.post("/paypal/v1/oauth2/token")

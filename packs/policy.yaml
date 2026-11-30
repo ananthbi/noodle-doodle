@@ -58,7 +58,7 @@ check_types:
       min_term_hits: 1
       candidate_paths: [/refund-policy, /refunds, /cancellation-policy, /terms]
       when_found: pass
-      when_missing: needs_document # fail closed to T3 (open question for Balaji: warn + T2 instead?)
+      when_missing: needs_document # Balaji 2026-11-30: missing refund policy -> needs_document -> T3
       when_unreachable: error
 
 # Human review and appeals (M2, ADR-0001, FR-4.3).
