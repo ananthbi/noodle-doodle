@@ -8,6 +8,7 @@
  * (email, identity data) never enter this state.
  */
 import type {
+  AppealView,
   CaseStatus,
   CaseStreamEvent,
   CaseView,
@@ -56,6 +57,8 @@ export interface CaseState {
   readonly liveAt: string | null;
   readonly ttftSeconds: number | null;
   readonly waitlistMessage: string | null;
+  /** Appeal of an automated decline (M2). Template copy and counters only; never the statement text. */
+  readonly appeal: AppealView | null;
   readonly messages: readonly ChatMessage[];
   readonly seenEventIds: Readonly<Record<string, true>>;
   readonly lastEventId: string | undefined;
@@ -73,7 +76,8 @@ export type CaseAction =
   | { type: "merchantMessageFailed"; localId: string }
   | { type: "merchantMessageRetrying"; localId: string }
   | { type: "confirmAccepted"; profileRevision: number }
-  | { type: "claimed" };
+  | { type: "claimed" }
+  | { type: "appealSubmitted"; appeal: AppealView };
 
 export const initialCaseState: CaseState = {
   caseId: null,
@@ -90,6 +94,7 @@ export const initialCaseState: CaseState = {
   liveAt: null,
   ttftSeconds: null,
   waitlistMessage: null,
+  appeal: null,
   messages: [],
   seenEventIds: {},
   lastEventId: undefined,
@@ -108,10 +113,34 @@ const STATUS_RANK: Record<CaseStatus, number> = {
   waitlisted: 5,
 };
 
-/** Case status only moves forward (equal rank may switch, e.g. review -> payment after a human approval). */
-export function advanceStatus(current: CaseStatus | null, next: CaseStatus): CaseStatus {
+/**
+ * Case status only moves forward (equal rank may switch, e.g. review -> payment after a human approval).
+ * The one sanctioned way back from `declined` is an overturned appeal (ADR-0001 D6): once the appeal is known to be
+ * overturned, `declined` ranks below the payment states, so neither replayed events nor an older snapshot can put
+ * the case back to declined.
+ */
+export function advanceStatus(current: CaseStatus | null, next: CaseStatus, appealOverturned = false): CaseStatus {
   if (current === null) return next;
-  return STATUS_RANK[next] >= STATUS_RANK[current] ? next : current;
+  const rank = (status: CaseStatus): number =>
+    appealOverturned && status === "declined" ? STATUS_RANK.verifying : STATUS_RANK[status];
+  return rank(next) >= rank(current) ? next : current;
+}
+
+function isOverturned(appeal: AppealView | null): boolean {
+  return appeal?.status === "decided" && appeal.outcome === "overturned";
+}
+
+/** Appeals are monotonic too: a decided appeal never reopens and the statement count never drops. */
+export function mergeAppeal(existing: AppealView | null, next: AppealView | null | undefined): AppealView | null {
+  if (!next) return existing;
+  if (!existing || existing.id !== next.id) return next;
+  if (existing.status === "decided" && next.status !== "decided") return existing;
+  const statements = Math.max(existing.statements_submitted, next.statements_submitted);
+  return {
+    ...next,
+    statements_submitted: statements,
+    can_submit: next.can_submit && statements < next.max_statements,
+  };
 }
 
 const IN_FLIGHT: ReadonlySet<CheckStatus> = new Set<CheckStatus>(["pending", "action_required"]);
@@ -160,10 +189,12 @@ function hydrate(state: CaseState, view: CaseView): CaseState {
   for (const check of view.checks) {
     checks[check.check] = mergeCheck(checks[check.check], check);
   }
+  const appeal = mergeAppeal(state.appeal, view.appeal);
   return {
     ...state,
     caseId: view.id,
-    status: advanceStatus(state.status, view.status),
+    appeal,
+    status: advanceStatus(state.status, view.status, isOverturned(appeal)),
     profile: view.profile ?? state.profile,
     profileRevision: Math.max(state.profileRevision, view.profile_revision),
     profileConfirmedAt: view.profile_confirmed_at ?? state.profileConfirmedAt,
@@ -266,7 +297,7 @@ function applyEvent(state: CaseState, event: CaseStreamEvent): CaseState {
       const tierStatus = statusForTier(event.data.tier);
       return requestRefresh({
         ...next,
-        status: tierStatus ? advanceStatus(next.status, tierStatus) : next.status,
+        status: tierStatus ? advanceStatus(next.status, tierStatus, isOverturned(next.appeal)) : next.status,
         decision: {
           tier: event.data.tier,
           templateId: event.data.template_id,
@@ -283,7 +314,7 @@ function applyEvent(state: CaseState, event: CaseStreamEvent): CaseState {
     case "payment.link_created":
       return {
         ...next,
-        status: advanceStatus(next.status, "awaiting_payment"),
+        status: advanceStatus(next.status, "awaiting_payment", isOverturned(next.appeal)),
         payment: mergePayment(next.payment, {
           status: "link_created",
           approve_url: event.data.approve_url,
@@ -308,7 +339,7 @@ function applyEvent(state: CaseState, event: CaseStreamEvent): CaseState {
     case "case.live":
       return {
         ...next,
-        status: advanceStatus(next.status, "live"),
+        status: advanceStatus(next.status, "live", isOverturned(next.appeal)),
         liveAt: next.liveAt ?? event.occurred_at,
         ttftSeconds: event.data.ttft_seconds,
       };
@@ -319,6 +350,44 @@ function applyEvent(state: CaseState, event: CaseStreamEvent): CaseState {
         status: advanceStatus(next.status, "waitlisted"),
         waitlistMessage: event.data.message,
       };
+
+    case "appeal.opened":
+      // The event carries ids only; the snapshot has the template copy and limits.
+      return requestRefresh(next);
+
+    case "appeal.statement_received": {
+      const appeal = next.appeal;
+      if (!appeal || appeal.id !== event.data.appeal_id) return requestRefresh(next);
+      if (appeal.status === "decided") return next;
+      const statements = Math.max(appeal.statements_submitted, event.data.statements_submitted);
+      return {
+        ...next,
+        appeal: {
+          ...appeal,
+          statements_submitted: statements,
+          can_submit: appeal.can_submit && statements < appeal.max_statements,
+          template_id: event.data.template_id,
+          message: event.data.message,
+        },
+      };
+    }
+
+    case "appeal.decided": {
+      const appeal = next.appeal;
+      if (!appeal || appeal.id !== event.data.appeal_id) return requestRefresh(next);
+      return requestRefresh({
+        ...next,
+        appeal: {
+          ...appeal,
+          status: "decided",
+          outcome: event.data.outcome,
+          can_submit: false,
+          decided_at: appeal.decided_at ?? event.occurred_at,
+          template_id: event.data.template_id,
+          message: event.data.message,
+        },
+      });
+    }
 
     case "stream.resync":
       return requestRefresh(next);
@@ -388,7 +457,11 @@ export function caseReducer(state: CaseState, action: CaseAction): CaseState {
       };
 
     case "claimed":
-      return { ...state, claimed: true };
+      // An open appeal's `can_submit` depends on the claim; re-read it.
+      return state.appeal ? requestRefresh({ ...state, claimed: true }) : { ...state, claimed: true };
+
+    case "appealSubmitted":
+      return { ...state, appeal: mergeAppeal(state.appeal, action.appeal) };
 
     default:
       return state;
@@ -436,5 +509,8 @@ const KNOWN_EVENT_TYPES: ReadonlySet<string> = new Set<CaseStreamEvent["type"]>(
   "payment.completed",
   "case.live",
   "case.waitlisted",
+  "appeal.opened",
+  "appeal.statement_received",
+  "appeal.decided",
   "stream.resync",
 ]);
