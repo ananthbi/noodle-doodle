@@ -12,29 +12,39 @@ from collections.abc import Callable, Coroutine, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 import pytest
 
 from onboardkit_agents import LLMFactory
 from onboardkit_core.case_events import validate_payload
-from onboardkit_providers.mocks import MockKyc, MockPayments, MockSanctions
-from onboardkit_providers.models import ScreeningSubject
+from onboardkit_providers.mocks import MockKyb, MockKyc, MockPayments, MockSanctions
+from onboardkit_providers.models import KybSubject, ScreeningSubject
 from onboardkit_worker.adapters.bundles import FileBundleSource
 from onboardkit_worker.config import WorkerConfig
 from onboardkit_worker.ports import (
+    AppealInsert,
+    AppealRow,
     AuditSpec,
     CaseRow,
     CheckNotTerminal,
     CheckRow,
+    DecisionRow,
     FetchResult,
+    IdPrefix,
     Mutation,
+    NoAppealOnCase,
     NoDecisionWithInputs,
     NoOpenPayment,
+    NoOpenReviewItem,
     NotPinned,
     PaymentRow,
+    ReviewItemInsert,
+    ReviewItemRow,
     RevisionIs,
+    SignalInsert,
     StatusIn,
+    SummaryInsert,
 )
 from onboardkit_worker.runtime import StepPolicy
 from onboardkit_worker.steps import Deps, OnboardingSteps
@@ -61,6 +71,14 @@ class FakeStore:
     audit: list[AuditSpec] = field(default_factory=list)
     extra: dict[str, dict[str, Any]] = field(default_factory=lambda: defaultdict(dict))
     fail_get_checks: bool = False
+    # M2
+    bundles: dict[str, str] = field(default_factory=dict)
+    signals: dict[str, list[SignalInsert]] = field(default_factory=lambda: defaultdict(list))
+    appeals: dict[str, AppealInsert] = field(default_factory=dict)
+    queue: dict[str, list[ReviewItemInsert]] = field(default_factory=lambda: defaultdict(list))
+    closed_items: set[str] = field(default_factory=set)
+    summaries: list[SummaryInsert] = field(default_factory=list)
+    analyst: dict[str, DecisionRow] = field(default_factory=dict)
 
     def add_case(self, case_id: str, merchant_text: str | None = None) -> None:
         self.cases[case_id] = CaseRow(
@@ -95,6 +113,57 @@ class FakeStore:
         open_ = [p for p in self.payments[case_id] if p.status == "link_created"]
         return open_[-1] if open_ else None
 
+    def _rows(self, case_id: str) -> list[DecisionRow]:
+        rows = [
+            DecisionRow(
+                d.id, d.tier, d.reason_codes, "policy_engine", d.bundle_hash, dict(d.inputs)
+            )
+            for c, d in self.decisions
+            if c == case_id
+        ]
+        return rows + [r for k, r in self.analyst.items() if k.startswith(case_id + ":")]
+
+    async def latest_decision(self, tenant_id: str, case_id: str) -> DecisionRow | None:
+        rows = self._rows(case_id)
+        return rows[-1] if rows else None
+
+    async def get_decision(
+        self, tenant_id: str, case_id: str, decision_id: str
+    ) -> DecisionRow | None:
+        return next((r for r in self._rows(case_id) if r.id == decision_id), None)
+
+    def open_item(self, case_id: str) -> ReviewItemInsert | None:
+        live = [i for i in self.queue[case_id] if i.id not in self.closed_items]
+        return live[-1] if live else None
+
+    async def get_open_review_item(self, tenant_id: str, case_id: str) -> ReviewItemRow | None:
+        i = self.open_item(case_id)
+        return ReviewItemRow(i.id, i.kind, i.appeal_id, i.opened_decision_id) if i else None
+
+    async def get_appeal(self, tenant_id: str, case_id: str) -> AppealRow | None:
+        a = self.appeals.get(case_id)
+        return AppealRow(a.id, a.appealed_decision_id, a.due_at) if a else None
+
+    async def get_policy_bundle(self, tenant_id: str, bundle_hash: str) -> str | None:
+        return self.bundles.get(bundle_hash)
+
+    async def signal_codes(self, tenant_id: str, case_id: str) -> frozenset[str]:
+        return frozenset(s.code for s in self.signals[case_id])
+
+    def analyst_decides(self, case_id: str, tier: str, n: int) -> str:
+        """What the api does on an analyst decision: decision row, item closed, status set."""
+        dec_id = uuid7ish("dec", 900 + n)
+        prior = self._rows(case_id)[-1]
+        self.analyst[f"{case_id}:{dec_id}"] = DecisionRow(
+            dec_id, tier, ("analyst",), "analyst", prior.bundle_hash, {}
+        )
+        item = self.open_item(case_id)
+        if item is not None:
+            self.closed_items.add(item.id)
+        status = "awaiting_payment" if tier == "T2_CONDITIONAL" else "declined"
+        self.cases[case_id] = replace(self.cases[case_id], status=status)  # type: ignore[arg-type]
+        return dec_id
+
     def _ok(self, case: CaseRow, g: object) -> bool:
         if isinstance(g, StatusIn):
             return case.status in g.statuses
@@ -111,6 +180,10 @@ class FakeStore:
             return not any(p.status == "link_created" for p in self.payments[case.id])
         if isinstance(g, NotPinned):
             return case.bundle_hash is None
+        if isinstance(g, NoOpenReviewItem):
+            return self.open_item(case.id) is None
+        if isinstance(g, NoAppealOnCase):
+            return case.id not in self.appeals
         raise TypeError(g)
 
     async def apply(self, m: Mutation) -> bool:
@@ -157,6 +230,22 @@ class FakeStore:
             ]
         for msg in m.agent_messages:
             self.messages[m.case_id].append(("agent", msg.body, msg.template_id))
+        if m.bundle_insert is not None:
+            self.bundles.setdefault(m.bundle_insert.bundle_hash, m.bundle_insert.canonical_json)
+        for sig in m.signals:
+            key = (sig.code, sig.source_kind, sig.source_ref, sig.source_url, sig.detector)
+            seen = {
+                (x.code, x.source_kind, x.source_ref, x.source_url, x.detector)
+                for x in self.signals[m.case_id]
+            }
+            if key not in seen:
+                self.signals[m.case_id].append(sig)
+        if m.appeal is not None:
+            self.appeals[m.case_id] = m.appeal
+        if m.review_item is not None:
+            self.queue[m.case_id].append(m.review_item)
+        if m.summary is not None:
+            self.summaries.append(m.summary)
         for e in m.events:
             validate_payload(e.type, e.payload)  # core's no-free-text guard
             json.dumps(e.payload)  # must be JSON-serialisable for the jsonb column
@@ -212,6 +301,11 @@ class FakeVault:
         self.forwards.append((vendor, operation, dict(tokens), dict(params)))
         if self.fail_forward:
             raise TimeoutError
+        if vendor == "middesk":
+            biz = KybSubject(
+                external_id=params["external_id"], legal_name=self.values[tokens["legal_name"]]
+            )
+            return (await MockKyb().verify(biz)).model_dump(mode="json")
         subject = ScreeningSubject(
             entity_type="company", name=self.values[tokens["name"]], country=params.get("country")
         )
@@ -233,7 +327,7 @@ class SeqIds:
     def __init__(self) -> None:
         self._n = itertools.count(1)
 
-    def new(self, prefix: Literal["msg", "dec", "pay"]) -> str:
+    def new(self, prefix: IdPrefix) -> str:
         return uuid7ish(prefix, next(self._n))
 
 
@@ -313,7 +407,7 @@ def bundles() -> FileBundleSource:
 def world(sites: dict[str, str], bundles: FileBundleSource) -> World:
     clock = FakeClock()
     store = FakeStore()
-    fetcher = FakeFetcher(sites)
+    fetcher = FakeFetcher(dict(sites))  # per-test copy: tests add pages
     vault = FakeVault()
     kyc = MockKyc("whsec_test")
     payments = MockPayments("whsec_test")

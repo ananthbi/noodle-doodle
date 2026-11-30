@@ -68,16 +68,26 @@ from onboardkit_worker.ports import (
     Mutation,
     NoDecisionWithInputs,
     NoOpenPayment,
+    NoopSummarizer,
     NotPinned,
     PaymentComplete,
     PaymentInsert,
+    PolicyBundleInsert,
+    ReviewerSummarizer,
     RevisionIs,
+    SignalInsert,
     StatusIn,
     VaultPort,
 )
+from onboardkit_worker.review_steps import ReviewSteps
 
 if TYPE_CHECKING:
-    from onboardkit_providers.protocols import KycProvider, PaymentsProvider
+    from onboardkit_providers.protocols import (
+        HostedKybProvider,
+        KybProvider,
+        KycProvider,
+        PaymentsProvider,
+    )
 
 _log = structlog.get_logger("onboardkit_worker")
 
@@ -169,6 +179,12 @@ class Deps:
     ids: IdFactory
     vendor_mode: Literal["mock", "sandbox"] = "mock"
     cfg: WorkerConfig = field(default_factory=WorkerConfig)
+    #: US KYB results (Middesk; the create goes through the vault forward). None -> fail closed.
+    kyb: KybProvider | None = None
+    #: CA KYB via a vendor-hosted inquiry (Persona KYB). None -> fail closed.
+    kyb_hosted: HostedKybProvider | None = None
+    #: Advisory reviewer summary port (agents lane); the default never produces one.
+    summarizer: ReviewerSummarizer = field(default_factory=NoopSummarizer)
 
 
 def _provider_code(name: str | None) -> ProviderCode:
@@ -208,7 +224,7 @@ def _draft(case: CaseRow) -> ProfileDraft:
     return ProfileDraft.model_validate(dict(case.profile or {}))
 
 
-class OnboardingSteps:
+class OnboardingSteps(ReviewSteps):
     def __init__(self, deps: Deps, tenant_id: str) -> None:
         self.d = deps
         self.tenant_id = tenant_id
@@ -282,6 +298,7 @@ class OnboardingSteps:
                 return IntakeOutcome(False, case.profile_revision, (), "none")
             text = await d.store.merchant_text(case.tenant_id, case_id)
             pages = []
+            digests: dict[str, str | None] = {}
             for url in find_urls(text)[: d.cfg.max_fetch_urls]:
                 try:
                     async with asyncio.timeout(d.cfg.fetch_step_timeout_s):
@@ -291,6 +308,7 @@ class OnboardingSteps:
                     continue
                 if res.blocked_reason is None and res.text:
                     pages.append(fence_untrusted(res.text, url))
+                    digests[url] = res.content_sha256
 
             bundle = d.bundles.current(case.tenant_id)
             knowledge = IntakeKnowledge.from_bundle(bundle)
@@ -327,6 +345,7 @@ class OnboardingSteps:
                         "status": "awaiting_confirmation",
                     },
                     agent_messages=(msg,),
+                    signals=self._injection_signals(result.findings, digests),
                     events=(
                         EventSpec(
                             "profile.drafted",
@@ -383,6 +402,37 @@ class OnboardingSteps:
                 applied, revision if applied else case.profile_revision, pairs, result.provider
             )
 
+    def _injection_signals(
+        self, findings: Sequence[Any], digests: Mapping[str, str | None]
+    ) -> tuple[SignalInsert, ...]:
+        """Injection findings as evidence for the analyst (J3): website hits keep the source URL
+        and the capped, escaped excerpt (database only, never logs/events/step outputs); chat
+        hits reference the merchant message source only."""
+        rows: list[SignalInsert] = []
+        for f in findings:
+            detector = f"injection_heuristic:{f.finding.pattern_id}"[:64]
+            if f.source == "merchant_message":
+                rows.append(
+                    SignalInsert(
+                        self.d.ids.new("sig"), SIGNAL_INJECTION, "merchant_message", detector
+                    )
+                )
+                continue
+            excerpt = f.finding.excerpt[:1000] or None
+            rows.append(
+                SignalInsert(
+                    self.d.ids.new("sig"),
+                    SIGNAL_INJECTION,
+                    "website",
+                    detector,
+                    source_url=str(f.source)[:2048] or None,
+                    excerpt=excerpt,
+                    excerpt_truncated=len(f.finding.excerpt) > 1000,
+                    content_sha256=digests.get(f.source),
+                )
+            )
+        return tuple(rows)
+
     # ------------------------------------------------------------ 4. confirm + pin
     async def confirm_and_pin(
         self, case_id: str, revision: int, edited: tuple[str, ...]
@@ -433,6 +483,9 @@ class OnboardingSteps:
             "bundle_version": bundle.version,
         }
         guards = (StatusIn(_CONFIRMABLE), RevisionIs(revision), NotPinned())
+        # ADR-0002: the pinned bundle is stored with the pin, so analyst decisions and replay use
+        # it after the packs change.
+        stored = PolicyBundleInsert(bundle.hash, bundle.version, bundle.canonical_json())
         audit = AuditSpec(
             "profile.confirmed", "case", case_id, {"profile_revision": revision}, bundle.hash
         )
@@ -445,6 +498,7 @@ class OnboardingSteps:
                     case_id,
                     guards,
                     case_updates={**pin, "status": "waitlisted", "required_checks": []},
+                    bundle_insert=stored,
                     agent_messages=(msg,),
                     events=(
                         EventSpec("profile.confirmed", {**confirmed_evt, "required_checks": []}),
@@ -470,6 +524,7 @@ class OnboardingSteps:
                 case_id,
                 guards,
                 case_updates={**pin, "status": "verifying", "required_checks": list(checks)},
+                bundle_insert=stored,
                 checks=tuple(CheckUpsert(check=c, status="pending") for c in checks),
                 agent_messages=(msg,),
                 events=(
@@ -648,7 +703,7 @@ class OnboardingSteps:
         if case.bundle_hash is None:
             raise PolicyError("no pinned bundle")
         profile = _draft(case).to_merchant_profile(confirmed=True)
-        bundle = d.bundles.by_hash(case.tenant_id, case.bundle_hash)
+        bundle = await self.pinned_bundle(case)
         mismatch = bundle is None
         if bundle is None:  # pinned bundle unavailable: the engine sees the mismatch and returns T3
             bundle = d.bundles.current(case.tenant_id)
@@ -809,9 +864,7 @@ class OnboardingSteps:
     async def recommend_and_order(self, case_id: str) -> OrderOutcome:
         d = self.d
         case = await d.store.get_case(self.tenant_id, case_id)
-        bundle = d.bundles.by_hash(case.tenant_id, case.bundle_hash or "") or d.bundles.current(
-            case.tenant_id
-        )
+        bundle = await self.pinned_bundle(case) or d.bundles.current(case.tenant_id)
         draft = _draft(case)
         eff = compose(bundle, draft.to_merchant_profile(confirmed=True))
         currency = eff.currency if isinstance(eff, EffectivePolicy) else "USD"

@@ -11,10 +11,10 @@ from __future__ import annotations
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 import structlog
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -26,21 +26,39 @@ from onboardkit_core.case_events import (
     publish_case_event,
 )
 from onboardkit_core.db import tenant_session
-from onboardkit_core.models import Case, CaseCheck, CaseMessage, PaymentArtifact
+from onboardkit_core.models import (
+    Appeal,
+    Case,
+    CaseCheck,
+    CaseMessage,
+    CaseSignal,
+    PaymentArtifact,
+    PolicyBundle,
+    ReviewQueueItem,
+    ReviewSummary,
+)
 from onboardkit_core.models import Decision as DecisionRow
 from onboardkit_worker.ports import (
+    AppealRow,
     CaseRow,
     CaseStatus,
     CheckNotTerminal,
     CheckRow,
     Guard,
     Mutation,
+    NoAppealOnCase,
     NoDecisionWithInputs,
     NoOpenPayment,
+    NoOpenReviewItem,
     NotPinned,
     PaymentRow,
+    ReviewItemRow,
     RevisionIs,
+    SignalInsert,
     StatusIn,
+)
+from onboardkit_worker.ports import (
+    DecisionRow as DecisionView,
 )
 
 _log = structlog.get_logger("onboardkit_worker.store")
@@ -134,6 +152,187 @@ class SqlCaseStore:
                 p.status,
             )
 
+    # ------------------------------------------------------------ M2 reads
+    @staticmethod
+    def _decision_view(d: DecisionRow) -> DecisionView:
+        return DecisionView(
+            id=d.id,
+            tier=d.tier,
+            reason_codes=tuple(d.reason_codes or ()),
+            decided_by_kind=d.decided_by_kind,
+            bundle_hash=d.bundle_hash,
+            inputs=d.inputs,
+        )
+
+    async def latest_decision(self, tenant_id: str, case_id: str) -> DecisionView | None:
+        async with tenant_session(self._sm, tenant_id) as s:
+            row = (
+                await s.execute(
+                    select(DecisionRow)
+                    .where(DecisionRow.case_id == case_id)
+                    .order_by(DecisionRow.created_at.desc(), DecisionRow.id.desc())
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+            return self._decision_view(row) if row is not None else None
+
+    async def get_decision(
+        self, tenant_id: str, case_id: str, decision_id: str
+    ) -> DecisionView | None:
+        async with tenant_session(self._sm, tenant_id) as s:
+            row = (
+                await s.execute(
+                    select(DecisionRow).where(
+                        DecisionRow.case_id == case_id, DecisionRow.id == decision_id
+                    )
+                )
+            ).scalar_one_or_none()
+            return self._decision_view(row) if row is not None else None
+
+    async def get_open_review_item(self, tenant_id: str, case_id: str) -> ReviewItemRow | None:
+        async with tenant_session(self._sm, tenant_id) as s:
+            row = (
+                await s.execute(
+                    select(ReviewQueueItem).where(
+                        ReviewQueueItem.case_id == case_id, ReviewQueueItem.closed_at.is_(None)
+                    )
+                )
+            ).scalar_one_or_none()
+            if row is None:
+                return None
+            kind: Literal["review", "appeal"] = "appeal" if row.kind == "appeal" else "review"
+            return ReviewItemRow(row.id, kind, row.appeal_id, row.opened_decision_id)
+
+    async def get_appeal(self, tenant_id: str, case_id: str) -> AppealRow | None:
+        async with tenant_session(self._sm, tenant_id) as s:
+            row = (
+                (
+                    await s.execute(
+                        select(Appeal).where(Appeal.case_id == case_id).order_by(Appeal.opened_at)
+                    )
+                )
+                .scalars()
+                .first()
+            )
+            return AppealRow(row.id, row.appealed_decision_id, row.due_at) if row else None
+
+    async def get_policy_bundle(self, tenant_id: str, bundle_hash: str) -> str | None:
+        async with tenant_session(self._sm, tenant_id) as s:
+            row = await s.get(PolicyBundle, (tenant_id, bundle_hash))
+            return row.canonical_json if row is not None else None
+
+    async def signal_codes(self, tenant_id: str, case_id: str) -> frozenset[str]:
+        async with tenant_session(self._sm, tenant_id) as s:
+            rows = await s.execute(
+                select(CaseSignal.code).where(CaseSignal.case_id == case_id).distinct()
+            )
+            return frozenset(r[0] for r in rows)
+
+    async def _insert_signal(
+        self, s: AsyncSession, tenant_id: str, case_id: str, sig: SignalInsert
+    ) -> None:
+        """Append unless an identical-source signal exists (case_signals is append-only)."""
+
+        def same(col: Any, value: str | None) -> Any:
+            return col.is_(None) if value is None else col == value
+
+        exists = await s.scalar(
+            select(func.count())
+            .select_from(CaseSignal)
+            .where(
+                and_(
+                    CaseSignal.case_id == case_id,
+                    CaseSignal.code == sig.code,
+                    CaseSignal.source_kind == sig.source_kind,
+                    CaseSignal.detector == sig.detector,
+                    same(CaseSignal.source_ref, sig.source_ref),
+                    same(CaseSignal.source_url, sig.source_url),
+                )
+            )
+        )
+        if exists:
+            return
+        s.add(
+            CaseSignal(
+                id=sig.id,
+                tenant_id=tenant_id,
+                case_id=case_id,
+                code=sig.code,
+                source_kind=sig.source_kind,
+                source_ref=sig.source_ref,
+                source_url=sig.source_url,
+                excerpt=sig.excerpt,
+                excerpt_truncated=sig.excerpt_truncated,
+                content_sha256=sig.content_sha256,
+                detector=sig.detector,
+            )
+        )
+
+    async def _apply_m2(self, s: AsyncSession, m: Mutation) -> None:
+        if m.bundle_insert is not None:
+            b = m.bundle_insert
+            await s.execute(
+                pg_insert(PolicyBundle)
+                .values(
+                    tenant_id=m.tenant_id,
+                    bundle_hash=b.bundle_hash,
+                    bundle_version=b.bundle_version,
+                    canonical_json=b.canonical_json,
+                )
+                .on_conflict_do_nothing()
+            )
+        for sig in m.signals:
+            await self._insert_signal(s, m.tenant_id, m.case_id, sig)
+        if m.appeal is not None:
+            a = m.appeal
+            s.add(
+                Appeal(
+                    id=a.id,
+                    tenant_id=m.tenant_id,
+                    case_id=m.case_id,
+                    appealed_decision_id=a.appealed_decision_id,
+                    sla_business_days=a.sla_business_days,
+                    opened_at=a.opened_at,
+                    due_at=a.due_at,
+                )
+            )
+            await s.flush()
+        if m.review_item is not None:
+            r = m.review_item
+            s.add(
+                ReviewQueueItem(
+                    id=r.id,
+                    tenant_id=m.tenant_id,
+                    case_id=m.case_id,
+                    kind=r.kind,
+                    opened_decision_id=r.opened_decision_id,
+                    appeal_id=r.appeal_id,
+                    industry_id=r.industry_id,
+                    region_id=r.region_id,
+                    country=r.country,
+                    segment=r.segment,
+                    reason_codes=list(r.reason_codes),
+                    has_injection_signal=r.has_injection_signal,
+                    opened_at=r.opened_at,
+                    due_at=r.due_at,
+                )
+            )
+            await s.flush()
+        if m.summary is not None:
+            sm, draft = m.summary, m.summary.draft
+            s.add(
+                ReviewSummary(
+                    id=sm.id,
+                    tenant_id=m.tenant_id,
+                    review_item_id=sm.review_item_id,
+                    generator=draft.generator,
+                    model=draft.model,
+                    prompt_version=draft.prompt_version,
+                    claims=[{"text": c.text, "citations": list(c.citations)} for c in draft.claims],
+                    evidence_sha256=draft.evidence_sha256,
+                )
+            )
+
     async def _guard_ok(self, s: AsyncSession, case: Case, g: Guard) -> bool:
         if isinstance(g, StatusIn):
             return case.status in g.statuses
@@ -158,6 +357,18 @@ class SqlCaseStore:
             return not n
         if isinstance(g, NotPinned):
             return case.bundle_hash is None
+        if isinstance(g, NoOpenReviewItem):
+            n = await s.scalar(
+                select(func.count())
+                .select_from(ReviewQueueItem)
+                .where(ReviewQueueItem.case_id == case.id, ReviewQueueItem.closed_at.is_(None))
+            )
+            return not n
+        if isinstance(g, NoAppealOnCase):
+            n = await s.scalar(
+                select(func.count()).select_from(Appeal).where(Appeal.case_id == case.id)
+            )
+            return not n
         raise TypeError(f"unknown guard {g!r}")
 
     async def apply(self, m: Mutation) -> bool:
@@ -268,6 +479,8 @@ class SqlCaseStore:
                         template_id=msg.template_id,
                     )
                 )
+            await s.flush()
+            await self._apply_m2(s, m)
             await s.flush()
             for e in m.events:
                 records.append(

@@ -6,11 +6,15 @@
 3. ``recv(merchant.confirmed)``
 4. compose + pin the bundle hash on the case
 5. checks as steps: kyc via hosted inquiry (identity + tax_id), sanctions via ``vault.forward``,
-   web_presence via the fetcher; checks without an executor -> needs_document
+   web_presence via the fetcher, KYB (CA: hosted Persona KYB inquiry; US: Middesk via the vault),
+   pack ``web_policy_scan`` checks (refund_policy) via the fetcher; others -> needs_document
 6. ``decide`` -> persist Decision + audit
 7. T1/T2: rank integrations, create the test order, ``recv(payment.completed)`` (timeout) -> LIVE
 + TTFT
-8. T3: parked in review (analyst flow is M2)
+8. T3: open the review item (+ advisory summary), ``recv(review.decided)``: approve -> 7 (T2),
+   decline -> 9
+9. DECLINE (automated or analyst): open the appeal once, ``recv(appeal.decided)``: overturned ->
+   7 (T2), upheld -> declined
 
 This module is deterministic orchestration only: every side effect is a ``Runtime.step`` and every
 wait a ``Runtime.recv``, so DBOS can replay it. It never reads the clock; waits are bounded by
@@ -23,19 +27,24 @@ from dataclasses import dataclass
 from typing import Literal
 
 from onboardkit_core.constants import (
+    TOPIC_APPEAL_DECIDED,
     TOPIC_KYC_UPDATED,
     TOPIC_MERCHANT_CONFIRMED,
     TOPIC_MERCHANT_MESSAGE,
     TOPIC_PAYMENT_COMPLETED,
+    TOPIC_REVIEW_DECIDED,
 )
 from onboardkit_policy import CheckResult
 from onboardkit_worker.config import WorkerConfig
+from onboardkit_worker.review_steps import CheckPlan, Resumed
 from onboardkit_worker.runtime import Runtime, StepPolicy
 from onboardkit_worker.signals import (
+    AppealDecided,
     KycUpdated,
     MerchantConfirmed,
     MerchantMessage,
     PaymentCompleted,
+    ReviewDecided,
     parse,
 )
 from onboardkit_worker.steps import KYC_CHECKS, SIGNAL_INJECTION, OnboardingSteps, SignalPair
@@ -124,6 +133,62 @@ async def _intake_phase(
         poll = min(poll * 2, cfg.confirm_poll_max_s)
 
 
+async def _wait_inquiry(rt: Runtime, inquiry_id: str, timeout_s: float) -> None:
+    """Wait for the hosted-inquiry webhook (bounded slices; other inquiries' updates are
+    dropped, so hosted flows run one at a time)."""
+    remaining = timeout_s
+    while remaining > 0:
+        slice_s = min(remaining, 3600.0)
+        upd = parse(KycUpdated, await rt.recv(TOPIC_KYC_UPDATED, slice_s))
+        if upd is None:
+            remaining -= slice_s
+            continue
+        if upd.inquiry_id == inquiry_id and upd.is_terminal:
+            return
+
+
+async def _kyb(
+    case_id: str,
+    plan: CheckPlan,
+    rt: Runtime,
+    steps: OnboardingSteps,
+    cfg: WorkerConfig,
+    p: Policies,
+) -> list[CheckResult]:
+    results: list[CheckResult] = []
+    if plan.hosted_kyb:
+        start = await rt.step("kyb_hosted_start", p.vendor, steps.kyb_hosted_start, case_id)
+        if start.ref is not None:
+            await _wait_inquiry(rt, start.ref, cfg.kyc_timeout_s)
+        results += await rt.step(
+            "kyb_hosted_collect",
+            p.vendor,
+            steps.kyb_hosted_collect,
+            case_id,
+            start.ref,
+            start.error_code,
+            plan.hosted_kyb,
+        )
+    if plan.middesk_kyb:
+        biz = await rt.step("kyb_middesk_start", p.vendor, steps.kyb_middesk_start, case_id)
+        for attempt in range(cfg.kyb_poll_attempts):
+            final = biz.ref is None or attempt == cfg.kyb_poll_attempts - 1
+            got = await rt.step(
+                f"kyb_middesk_poll.{attempt}",
+                p.vendor,
+                steps.kyb_middesk_poll,
+                case_id,
+                biz.ref,
+                biz.error_code,
+                final,
+            )
+            if got is not None:
+                results += got
+                break
+            await rt.recv("kyb.poll", cfg.kyb_poll_interval_s)  # durable sleep
+    return results
+
+
 async def _kyc(
     case_id: str,
     wanted: tuple[str, ...],
@@ -173,16 +238,25 @@ async def run_onboarding(
 
     try:
         results: list[CheckResult] = []
+        plan = await rt.step("plan_checks", p.db, steps.plan_checks, case_id)
         kyc_wanted = tuple(c for c in pin.required_checks if c in KYC_CHECKS)
         if kyc_wanted:
             results += await _kyc(case_id, kyc_wanted, rt, steps, cfg, p)
+        results += await _kyb(case_id, plan, rt, steps, cfg, p)
+        handled = {*KYC_CHECKS, *plan.hosted_kyb, *plan.middesk_kyb}
         for check in pin.required_checks:
-            if check in KYC_CHECKS:
+            if check in handled:
                 continue
             if check == "sanctions":
                 out = await rt.step("check.sanctions", p.vendor, steps.sanctions, case_id)
             elif check == "web_presence":
                 out = await rt.step("check.web_presence", p.vendor, steps.web_presence, case_id)
+            elif check in plan.web_policy:
+                scanned = await rt.step(
+                    f"check.{check}", p.vendor, steps.web_policy_check, case_id, check
+                )
+                results += scanned
+                continue
             else:
                 out = await rt.step(f"check.{check}", p.db, steps.manual_check, case_id, check)
             results += out.results
@@ -192,14 +266,97 @@ async def run_onboarding(
             "decide", p.db, steps.decide, case_id, tuple(results), tuple(signals)
         )
     except Exception:
-        await rt.step("fail_closed", p.db, steps.fail_closed, case_id, "workflow_error")
-        return "in_review"
+        decision = await rt.step("fail_closed", p.db, steps.fail_closed, case_id, "workflow_error")
 
-    if decision.tier == "T3_REVIEW":
-        return "in_review"  # M2: wait for the analyst decision here
-    if decision.tier == "DECLINE":
-        return "declined"
+    tier, decision_id = decision.tier, decision.decision_id
+    if tier == "T3_REVIEW":
+        verdict = await _review(case_id, tuple(signals), rt, steps, cfg, p)
+        if verdict is None:
+            return "in_review"
+        tier, decision_id = verdict.tier, verdict.decision_id
+    if tier == "DECLINE":
+        overturned = await _appeal(case_id, decision_id, rt, steps, cfg, p)
+        if overturned is None:
+            return "declined"
+        tier = overturned.tier
+    return await _pay(case_id, tier, rt, steps, cfg, p)
 
+
+async def _review(
+    case_id: str,
+    signals: tuple[tuple[str, str], ...],
+    rt: Runtime,
+    steps: OnboardingSteps,
+    cfg: WorkerConfig,
+    p: Policies,
+) -> Resumed | None:
+    """Open the work item and wait for the analyst decision (written by the api)."""
+    opened = await rt.step("open_review", p.db, steps.open_review, case_id, signals)
+    if opened.review_item_id is None:
+        return None
+    await rt.step("review_summary", p.intake, steps.review_summary, case_id, opened.review_item_id)
+    remaining = cfg.review_timeout_s
+    while remaining > 0:
+        slice_s = min(remaining, 24 * 3600.0)
+        got = parse(ReviewDecided, await rt.recv(TOPIC_REVIEW_DECIDED, slice_s))
+        if got is None:
+            remaining -= slice_s
+            continue
+        if got.review_item_id != opened.review_item_id:
+            continue
+        resumed = await rt.step(
+            "resume_after_review",
+            p.db,
+            steps.resume_after_decision,
+            case_id,
+            got.decision_id,
+            "review",
+        )
+        if resumed is not None:
+            return resumed
+    return None
+
+
+async def _appeal(
+    case_id: str,
+    declined_decision_id: str,
+    rt: Runtime,
+    steps: OnboardingSteps,
+    cfg: WorkerConfig,
+    p: Policies,
+) -> Resumed | None:
+    """Open the appeal (once per case) and wait for a senior analyst; an overturn resumes to
+    the payment link, anything else ends declined."""
+    opened = await rt.step("open_appeal", p.db, steps.open_appeal, case_id, declined_decision_id)
+    if opened.review_item_id is None or opened.appeal_id is None:
+        return None
+    await rt.step("appeal_summary", p.intake, steps.review_summary, case_id, opened.review_item_id)
+    remaining = cfg.appeal_timeout_s
+    while remaining > 0:
+        slice_s = min(remaining, 24 * 3600.0)
+        got = parse(AppealDecided, await rt.recv(TOPIC_APPEAL_DECIDED, slice_s))
+        if got is None:
+            remaining -= slice_s
+            continue
+        if got.appeal_id != opened.appeal_id:
+            continue
+        resumed = await rt.step(
+            "resume_after_appeal",
+            p.db,
+            steps.resume_after_decision,
+            case_id,
+            got.decision_id,
+            "appeal",
+        )
+        if resumed is None:
+            continue
+        return resumed if resumed.tier == "T2_CONDITIONAL" else None
+    return None
+
+
+async def _pay(
+    case_id: str, tier: str, rt: Runtime, steps: OnboardingSteps, cfg: WorkerConfig, p: Policies
+) -> Outcome:
     order = await rt.step("recommend_and_order", p.vendor, steps.recommend_and_order, case_id)
     if order.order_id is None:
         return "payment_link_failed"
@@ -218,7 +375,7 @@ async def run_onboarding(
             steps.mark_live,
             case_id,
             paid.order_id,
-            decision.tier,
+            tier,
             paid.amount_minor,
             paid.currency,
         )
