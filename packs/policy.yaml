@@ -38,6 +38,39 @@ industry_low_confidence_below: 0.6
 corroboration_required_industries:
   - food_beverage
 
+# Planned second form of corroboration (ADR-0001 change log 2026-11-29, backlog task 10): a deterministic
+# keyword match of the fetched site against the confirmed industry's pack keywords, vetoed by any keyword of a
+# conflicting (restricted-neighbour) industry. OFF until the executor, its guardrail and Balaji's sign-off land:
+# the site text is attacker-controlled and today it is also what the intake agent classified from.
+web_category_match:
+  enabled: false
+  min_distinct_keyword_hits: 2
+  conflicting_industries:
+    food_beverage: [cbd_nutraceutical]
+
+# Pack parameters for code executors (ADR-0002). refund_policy is required by travel_ticketing (J4).
+check_types:
+  refund_policy:
+    executor: web_policy_scan
+    provider: fetcher
+    web_policy_scan:
+      terms: [refund, refunds, cancellation, cancel, money back]
+      min_term_hits: 1
+      candidate_paths: [/refund-policy, /refunds, /cancellation-policy, /terms]
+      when_found: pass
+      when_missing: needs_document # fail closed to T3 (open question for Balaji: warn + T2 instead?)
+      when_unreachable: error
+
+# Human review and appeals (M2, ADR-0001, FR-4.3).
+review:
+  reason_codes:
+    approve: [verified_after_review, signal_false_positive, documents_verified]
+    decline: [identity_unverified, business_unverified, prohibited_activity_confirmed, sanctions_match_confirmed, fraud_indicators, insufficient_information]
+    appeal_uphold: [sanctions_match_confirmed, prohibited_activity_confirmed]
+    appeal_overturn: [sanctions_false_positive, industry_misclassified, new_information_provided]
+  four_eyes_decline_segments: [] # P1 (FR-4.3): set to [enterprise] when four-eyes ships
+  max_appeal_statements: 3
+
 # PLACEHOLDER values: ADR-0001 question 2 leaves the defaults to vendor setup (ADR-0008, OpenSanctions
 # scoring guidance). Revisit before any sandbox or production use.
 sanctions:
@@ -84,6 +117,19 @@ decision_templates:
     outcome: declined
     text: "We're not able to open an account for this business because of a legal requirement. A person will review this automatically and contact you within {appeal_sla_business_days} business days. You can also reply with any details you think we've missed."
     variables: [appeal_sla_business_days]
+  decision.declined_after_review:
+    outcome: declined
+    text: "A member of our team reviewed your application, and we're not able to open an account for this business."
+  appeal.received:
+    outcome: appeal
+    text: "Thanks, we've added your details to your appeal. A member of our team will review it and reply within {appeal_sla_business_days} business days."
+    variables: [appeal_sla_business_days]
+  appeal.upheld:
+    outcome: appeal
+    text: "A member of our team reviewed your appeal. The original decision stands, so we're not able to open an account for this business."
+  appeal.overturned:
+    outcome: appeal
+    text: "A member of our team reviewed your appeal, and we can now open your account. Your starting conditions are shown below."
   case.waitlisted:
     outcome: waitlisted
     text: "We don't support businesses like yours in your location yet. We've added you to the waitlist and will let you know when we do."

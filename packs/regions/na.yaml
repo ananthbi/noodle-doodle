@@ -28,6 +28,7 @@ countries:
       business_registration: Secretary of State filing
       beneficial_owners: Owners with 25%+ (FinCEN CDD rule)
       financial_statements: Last 12 months of financial statements
+      refund_policy: Refund and cancellation policy published on your website
     kyb_provider: middesk
   CA:
     name: Canada
@@ -42,8 +43,12 @@ countries:
       tax_id: Social Insurance Number (SIN) or Business Number (BN)
       business_registration: Provincial or federal registration
       business_number: CRA Business Number (BN)
-      beneficial_owners: Individuals with significant control
+      # ISC definition: https://www.ised-isde.canada.ca/site/corporations-canada/en/individuals-significant-control
+      beneficial_owners: "Ultimate beneficial owners (individuals with significant control: 25%+ of votes or share value, or control in fact)"
       financial_statements: Latest annual financial statements
+      refund_policy: Refund and cancellation policy published on your website
+    # KYB for Canada = Persona KYB (ADR-0008 revision, D7): business registry, Business Number and UBO capture in
+    # Persona's hosted flow, so no raw owner identifiers enter our systems.
     kyb_provider: persona
     segment_checks:
       smb: [business_number]

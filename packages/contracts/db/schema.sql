@@ -404,6 +404,254 @@ REVOKE ALL ON platform_audit_log, platform_audit_chain_head FROM onboardkit_app;
 GRANT SELECT, INSERT, UPDATE         ON tenants, platform_audit_chain_head        TO onboardkit_platform;
 GRANT SELECT, INSERT                 ON platform_audit_log                        TO onboardkit_platform;
 
+-- ---------------------------------------------------------------- M2 review and appeals (0002_review_appeals)
+-- Everything from this marker to the VAULT section ships in core migration 0002_review_appeals (ADR-0001 human
+-- decisions and appeals, ADR-0002 pinned bundles, ADR-0010 analyst roles). Staff are identified only by their
+-- IdP subject id (token `sub`): opaque, and by CHECK never containing '@', so no email address lands here.
+-- Analyst decisions are ordinary `decisions` rows (decided_by_kind = 'analyst'); analyst_decisions links them
+-- to the work item, reason code and note.
+
+-- Composite (tenant_id, id) target so M2 children reference decisions without crossing tenants.
+ALTER TABLE decisions ADD CONSTRAINT decisions_tenant_id_id_key UNIQUE (tenant_id, id);
+
+-- ---------------------------------------------------------------- policy_bundles
+-- Append-only, content-addressed copy of every bundle a case pins, so analyst decisions and replay use the
+-- pinned bundle after packs change (ADR-0002). The worker's pin step inserts it (ON CONFLICT DO NOTHING) in the
+-- transaction that sets cases.bundle_hash. canonical_json is Bundle.canonical_json(); its sha256 is bundle_hash
+-- (verified by the loader on read).
+CREATE TABLE policy_bundles (
+  tenant_id      text        NOT NULL REFERENCES tenants (id),
+  bundle_hash    text        NOT NULL CHECK (bundle_hash ~ '^[0-9a-f]{64}$'),
+  bundle_version text        NOT NULL CHECK (bundle_version ~ '^[0-9]+\.[0-9]+\.[0-9]+\+[0-9a-f]{12}$'),
+  canonical_json text        NOT NULL,
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, bundle_hash)
+);
+CREATE TRIGGER policy_bundles_append_only BEFORE UPDATE OR DELETE ON policy_bundles
+  FOR EACH ROW EXECUTE FUNCTION forbid_mutation();
+
+-- ---------------------------------------------------------------- case_signals
+-- Append-only signals with their source, for the evidence pack (J3). excerpt is attacker-controllable website
+-- text, capped at capture: never logged, never in events, workflow inputs or telemetry, rendered to analysts as
+-- inert fenced text and sent to an LLM only fenced. Chat-message sources reference the msg_ id instead of
+-- copying text.
+CREATE TABLE case_signals (
+  id                text        PRIMARY KEY
+                    CHECK (id ~ '^sig_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'),
+  tenant_id         text        NOT NULL REFERENCES tenants (id),
+  case_id           text        NOT NULL,
+  code              text        NOT NULL CHECK (code ~ '^[a-z][a-z0-9_]{1,63}$'),
+  source_kind       text        NOT NULL CHECK (source_kind IN ('website', 'merchant_message', 'check', 'policy', 'system')),
+  source_ref        text        CHECK (source_ref ~ '^[A-Za-z0-9_.:-]{1,128}$'),
+  source_url        text        CHECK (char_length(source_url) BETWEEN 1 AND 2048),
+  excerpt           text        CHECK (char_length(excerpt) BETWEEN 1 AND 1000),
+  excerpt_truncated boolean     NOT NULL DEFAULT false,
+  content_sha256    text        CHECK (content_sha256 ~ '^[0-9a-f]{64}$'),
+  detector          text        NOT NULL CHECK (detector ~ '^[a-z][a-z0-9_.:-]{1,63}$'),
+  detected_at       timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (tenant_id, id),
+  FOREIGN KEY (tenant_id, case_id) REFERENCES cases (tenant_id, id),
+  CHECK ((excerpt IS NULL) OR (source_kind = 'website')),
+  CHECK ((source_url IS NULL) OR (source_kind = 'website'))
+);
+CREATE INDEX case_signals_case_idx ON case_signals (case_id, detected_at);
+CREATE TRIGGER case_signals_append_only BEFORE UPDATE OR DELETE ON case_signals
+  FOR EACH ROW EXECUTE FUNCTION forbid_mutation();
+
+-- ---------------------------------------------------------------- appeals
+-- Append-only. Opened by the worker when the policy engine declines on a legal prohibition (ADR-0001 D6); one
+-- appeal per appealed decision. Open/decided is derived from analyst_decisions (mirrored on review_queue).
+CREATE TABLE appeals (
+  id                   text        PRIMARY KEY
+                       CHECK (id ~ '^apl_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'),
+  tenant_id            text        NOT NULL REFERENCES tenants (id),
+  case_id              text        NOT NULL,
+  appealed_decision_id text        NOT NULL,
+  sla_business_days    integer     NOT NULL CHECK (sla_business_days BETWEEN 1 AND 60),
+  opened_at            timestamptz NOT NULL DEFAULT now(),
+  due_at               timestamptz NOT NULL,
+  UNIQUE (tenant_id, id),
+  UNIQUE (appealed_decision_id),
+  FOREIGN KEY (tenant_id, case_id) REFERENCES cases (tenant_id, id),
+  FOREIGN KEY (tenant_id, appealed_decision_id) REFERENCES decisions (tenant_id, id),
+  CHECK (due_at > opened_at)
+);
+CREATE INDEX appeals_case_idx ON appeals (case_id, opened_at);
+CREATE TRIGGER appeals_append_only BEFORE UPDATE OR DELETE ON appeals
+  FOR EACH ROW EXECUTE FUNCTION forbid_mutation();
+
+-- ---------------------------------------------------------------- appeal_statements
+-- Append-only merchant statements. body is merchant free text with the same handling as case_messages.body.
+-- The api caps statements per appeal (pack review.max_appeal_statements).
+CREATE TABLE appeal_statements (
+  id         text        PRIMARY KEY
+             CHECK (id ~ '^aps_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'),
+  tenant_id  text        NOT NULL REFERENCES tenants (id),
+  appeal_id  text        NOT NULL,
+  body       text        NOT NULL CHECK (char_length(body) BETWEEN 1 AND 4000),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  FOREIGN KEY (tenant_id, appeal_id) REFERENCES appeals (tenant_id, id)
+);
+CREATE INDEX appeal_statements_appeal_idx ON appeal_statements (appeal_id, created_at);
+CREATE TRIGGER appeal_statements_append_only BEFORE UPDATE OR DELETE ON appeal_statements
+  FOR EACH ROW EXECUTE FUNCTION forbid_mutation();
+
+-- ---------------------------------------------------------------- review_queue
+-- One row per human work item: a T3 case (kind 'review') or an appeal (kind 'appeal'). Updatable projection:
+-- assignment and closure change in place; history is in review_assignments, analyst_decisions and audit_log.
+-- Filter columns are copied from the confirmed profile when the item opens, so the queue never reads
+-- cases.profile. At most one open item per case.
+CREATE TABLE review_queue (
+  id                    text        PRIMARY KEY
+                        CHECK (id ~ '^rvw_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'),
+  tenant_id             text        NOT NULL REFERENCES tenants (id),
+  case_id               text        NOT NULL,
+  kind                  text        NOT NULL CHECK (kind IN ('review', 'appeal')),
+  opened_decision_id    text        NOT NULL,
+  appeal_id             text,
+  industry_id           text        NOT NULL CHECK (industry_id ~ '^[a-z_][a-z0-9_]{1,63}$'),
+  region_id             text        NOT NULL CHECK (region_id ~ '^[a-z]{2}$'),
+  country               char(2)     NOT NULL CHECK (country ~ '^[A-Z]{2}$'),
+  segment               text        NOT NULL CHECK (segment IN ('sole_prop', 'smb', 'enterprise')),
+  reason_codes          text[]      NOT NULL DEFAULT '{}',
+  has_injection_signal  boolean     NOT NULL DEFAULT false,
+  opened_at             timestamptz NOT NULL DEFAULT now(),
+  due_at                timestamptz NOT NULL,
+  assignee_sub          text        CHECK (assignee_sub ~ '^[A-Za-z0-9|._:-]{1,255}$'),
+  assigned_at           timestamptz,
+  closed_at             timestamptz,
+  closed_by_decision_id text,
+  updated_at            timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (tenant_id, id),
+  FOREIGN KEY (tenant_id, case_id) REFERENCES cases (tenant_id, id),
+  FOREIGN KEY (tenant_id, opened_decision_id) REFERENCES decisions (tenant_id, id),
+  FOREIGN KEY (tenant_id, closed_by_decision_id) REFERENCES decisions (tenant_id, id),
+  FOREIGN KEY (tenant_id, appeal_id) REFERENCES appeals (tenant_id, id),
+  CHECK ((kind = 'appeal') = (appeal_id IS NOT NULL)),
+  CHECK ((assignee_sub IS NULL) = (assigned_at IS NULL)),
+  CHECK ((closed_at IS NULL) = (closed_by_decision_id IS NULL)),
+  CHECK (due_at > opened_at)
+);
+CREATE UNIQUE INDEX review_queue_one_open_per_case_idx ON review_queue (case_id) WHERE closed_at IS NULL;
+CREATE INDEX review_queue_open_due_idx ON review_queue (tenant_id, due_at, id) WHERE closed_at IS NULL;
+CREATE INDEX review_queue_open_assignee_idx ON review_queue (tenant_id, assignee_sub, due_at, id) WHERE closed_at IS NULL;
+CREATE INDEX review_queue_open_filter_idx ON review_queue (tenant_id, industry_id, country, due_at) WHERE closed_at IS NULL;
+
+-- ---------------------------------------------------------------- review_assignments
+-- Append-only assignment history (assignee_sub = the analyst assigned or unassigned).
+CREATE TABLE review_assignments (
+  id             text        PRIMARY KEY
+                 CHECK (id ~ '^asg_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'),
+  tenant_id      text        NOT NULL REFERENCES tenants (id),
+  review_item_id text        NOT NULL,
+  action         text        NOT NULL CHECK (action IN ('assigned', 'unassigned')),
+  assignee_sub   text        NOT NULL CHECK (assignee_sub ~ '^[A-Za-z0-9|._:-]{1,255}$'),
+  actor_sub      text        NOT NULL CHECK (actor_sub ~ '^[A-Za-z0-9|._:-]{1,255}$'),
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  FOREIGN KEY (tenant_id, review_item_id) REFERENCES review_queue (tenant_id, id)
+);
+CREATE INDEX review_assignments_item_idx ON review_assignments (review_item_id, created_at);
+CREATE TRIGGER review_assignments_append_only BEFORE UPDATE OR DELETE ON review_assignments
+  FOR EACH ROW EXECUTE FUNCTION forbid_mutation();
+
+-- ---------------------------------------------------------------- review_summaries
+-- Append-only advisory reviewer summaries (FR-4.2 P1, ADR-0015). Written by the worker, never on a request
+-- path. claims = [{text, citations[]}] where every citation is an evidence ref; unresolvable claims are dropped
+-- before display. No tier, score, limit or decision field (schema-tested); never a decision input.
+CREATE TABLE review_summaries (
+  id              text        PRIMARY KEY
+                  CHECK (id ~ '^rsm_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'),
+  tenant_id       text        NOT NULL REFERENCES tenants (id),
+  review_item_id  text        NOT NULL,
+  generator       text        NOT NULL CHECK (generator IN ('offline', 'anthropic')),
+  model           text        CHECK (char_length(model) BETWEEN 1 AND 100),
+  prompt_version  text        NOT NULL CHECK (prompt_version ~ '^[A-Za-z0-9._-]{1,64}$'),
+  claims          jsonb       NOT NULL CHECK (jsonb_typeof(claims) = 'array'),
+  evidence_sha256 text        NOT NULL CHECK (evidence_sha256 ~ '^[0-9a-f]{64}$'),
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (tenant_id, id),
+  FOREIGN KEY (tenant_id, review_item_id) REFERENCES review_queue (tenant_id, id)
+);
+CREATE INDEX review_summaries_item_idx ON review_summaries (review_item_id, created_at);
+CREATE TRIGGER review_summaries_append_only BEFORE UPDATE OR DELETE ON review_summaries
+  FOR EACH ROW EXECUTE FUNCTION forbid_mutation();
+
+-- ---------------------------------------------------------------- analyst_decisions
+-- Append-only link from a work item to the decisions row it produced. Four-eyes (P1): a decline is first a
+-- 'proposed' row without decision_id; a second analyst's 'confirmed' (with decision_id) or 'rejected' row
+-- references it via proposal_id. The api enforces confirmer <> proposer. note is analyst free text: never
+-- logged, never in events.
+CREATE TABLE analyst_decisions (
+  id                text        PRIMARY KEY
+                    CHECK (id ~ '^adc_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'),
+  tenant_id         text        NOT NULL REFERENCES tenants (id),
+  review_item_id    text        NOT NULL,
+  stage             text        NOT NULL DEFAULT 'final' CHECK (stage IN ('final', 'proposed', 'confirmed', 'rejected')),
+  outcome           text        NOT NULL CHECK (outcome IN ('approve', 'decline', 'uphold', 'overturn')),
+  reason_code       text        NOT NULL CHECK (reason_code ~ '^[a-z][a-z0-9_]{1,63}$'),
+  note              text        CHECK (char_length(note) BETWEEN 1 AND 2000),
+  decision_id       text,
+  proposal_id       text,
+  analyst_sub       text        NOT NULL CHECK (analyst_sub ~ '^[A-Za-z0-9|._:-]{1,255}$'),
+  analyst_role      text        NOT NULL CHECK (analyst_role IN ('analyst', 'senior_analyst')),
+  summary_id        text,
+  summary_agreement text        CHECK (summary_agreement IN ('agree', 'disagree', 'not_used')),
+  created_at        timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (tenant_id, id),
+  UNIQUE (decision_id),
+  UNIQUE (proposal_id),
+  FOREIGN KEY (tenant_id, review_item_id) REFERENCES review_queue (tenant_id, id),
+  FOREIGN KEY (tenant_id, decision_id) REFERENCES decisions (tenant_id, id),
+  FOREIGN KEY (tenant_id, proposal_id) REFERENCES analyst_decisions (tenant_id, id),
+  FOREIGN KEY (tenant_id, summary_id) REFERENCES review_summaries (tenant_id, id),
+  CHECK ((stage IN ('final', 'confirmed')) = (decision_id IS NOT NULL)),
+  CHECK ((stage IN ('confirmed', 'rejected')) = (proposal_id IS NOT NULL)),
+  CHECK (stage <> 'proposed' OR outcome = 'decline'),
+  CHECK (outcome IN ('approve', 'overturn') OR stage IN ('confirmed', 'rejected') OR note IS NOT NULL)
+);
+CREATE INDEX analyst_decisions_item_idx ON analyst_decisions (review_item_id, created_at);
+CREATE TRIGGER analyst_decisions_append_only BEFORE UPDATE OR DELETE ON analyst_decisions
+  FOR EACH ROW EXECUTE FUNCTION forbid_mutation();
+
+-- ---------------------------------------------------------------- M2 row-level security and grants
+ALTER TABLE policy_bundles     ENABLE ROW LEVEL SECURITY;  ALTER TABLE policy_bundles     FORCE ROW LEVEL SECURITY;
+ALTER TABLE case_signals       ENABLE ROW LEVEL SECURITY;  ALTER TABLE case_signals       FORCE ROW LEVEL SECURITY;
+ALTER TABLE appeals            ENABLE ROW LEVEL SECURITY;  ALTER TABLE appeals            FORCE ROW LEVEL SECURITY;
+ALTER TABLE appeal_statements  ENABLE ROW LEVEL SECURITY;  ALTER TABLE appeal_statements  FORCE ROW LEVEL SECURITY;
+ALTER TABLE review_queue       ENABLE ROW LEVEL SECURITY;  ALTER TABLE review_queue       FORCE ROW LEVEL SECURITY;
+ALTER TABLE review_assignments ENABLE ROW LEVEL SECURITY;  ALTER TABLE review_assignments FORCE ROW LEVEL SECURITY;
+ALTER TABLE review_summaries   ENABLE ROW LEVEL SECURITY;  ALTER TABLE review_summaries   FORCE ROW LEVEL SECURITY;
+ALTER TABLE analyst_decisions  ENABLE ROW LEVEL SECURITY;  ALTER TABLE analyst_decisions  FORCE ROW LEVEL SECURITY;
+
+CREATE POLICY tenant_isolation ON policy_bundles
+  USING (tenant_id = current_setting('app.tenant_id', true))
+  WITH CHECK (tenant_id = current_setting('app.tenant_id', true));
+CREATE POLICY tenant_isolation ON case_signals
+  USING (tenant_id = current_setting('app.tenant_id', true))
+  WITH CHECK (tenant_id = current_setting('app.tenant_id', true));
+CREATE POLICY tenant_isolation ON appeals
+  USING (tenant_id = current_setting('app.tenant_id', true))
+  WITH CHECK (tenant_id = current_setting('app.tenant_id', true));
+CREATE POLICY tenant_isolation ON appeal_statements
+  USING (tenant_id = current_setting('app.tenant_id', true))
+  WITH CHECK (tenant_id = current_setting('app.tenant_id', true));
+CREATE POLICY tenant_isolation ON review_queue
+  USING (tenant_id = current_setting('app.tenant_id', true))
+  WITH CHECK (tenant_id = current_setting('app.tenant_id', true));
+CREATE POLICY tenant_isolation ON review_assignments
+  USING (tenant_id = current_setting('app.tenant_id', true))
+  WITH CHECK (tenant_id = current_setting('app.tenant_id', true));
+CREATE POLICY tenant_isolation ON review_summaries
+  USING (tenant_id = current_setting('app.tenant_id', true))
+  WITH CHECK (tenant_id = current_setting('app.tenant_id', true));
+CREATE POLICY tenant_isolation ON analyst_decisions
+  USING (tenant_id = current_setting('app.tenant_id', true))
+  WITH CHECK (tenant_id = current_setting('app.tenant_id', true));
+
+GRANT SELECT, INSERT         ON policy_bundles, case_signals, appeals, appeal_statements,
+                                review_assignments, review_summaries, analyst_decisions TO onboardkit_app;
+GRANT SELECT, INSERT, UPDATE ON review_queue                                       TO onboardkit_app;
+
 
 -- #####################################################################################################
 -- VAULT DATABASE  (VAULT_DATABASE_URL, db name "onboardkit_vault"; a separate Neon project in

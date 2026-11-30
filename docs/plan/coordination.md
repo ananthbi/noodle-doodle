@@ -575,3 +575,10 @@ Still open for owners: the claim magic link is logged in local/test (stub, by de
   in-memory limiter if Redis is unavailable.
 - deploy.yml: prod accepts only images signed by `images.yml@refs/heads/main`, and the commit must be reachable
   from `origin/main`.
+
+### 2026-11-30 · Contracts → all · M2 contracts (reviewer, appeals, packs)
+Additive contract changes for M2: OpenAPI 0.2.0 (review + appeal endpoints, 9 new ProblemCodes, `CaseView.appeal`,
+3 SSE types), 6 CloudEvent types, core migration `0002_review_appeals` (8 tables), and pack fields
+`web_category_match`, `check_types`, `review` plus 4 templates. The full list is in `docs/plan/backlog-m2.md`
+("M2 contracts"). Schemathesis (e2e.yml) fails on the new operations until the api implements them (unknown routes
+answer 404 instead of the documented 401).

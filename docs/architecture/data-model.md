@@ -151,6 +151,23 @@ KEK  (DEV_KEK_B64 locally; KMS adapter interface later)
 | `decisions.inputs` | Confirmed categorical facts, check statuses, signals, scores | Must not include business name, description or message text |
 | `webhook_receipts` | Vendor ids and body hash | Raw body never stored |
 
+## M2 additions (migration 0002_review_appeals)
+
+| Table | Purpose | Mutability | PII / free text |
+|---|---|---|---|
+| `policy_bundles` | Canonical JSON of every pinned bundle, keyed by `(tenant_id, bundle_hash)` | **Append-only** | None |
+| `case_signals` | Signals with their source; website injections keep URL + capped excerpt (J3) | **Append-only** | `excerpt` is untrusted website text: confidential, never logged/evented, fenced for LLMs |
+| `appeals` | Appeal opened by an automated decline (one per decision) | **Append-only** | None |
+| `appeal_statements` | Merchant appeal statements | **Append-only** | `body` is free text, handled like `case_messages.body` |
+| `review_queue` | Open/closed human work items (`review`, `appeal`), SLA `due_at`, assignee | Updatable projection | Categorical facts only |
+| `review_assignments` | Assignment history | **Append-only** | Staff `sub` ids only |
+| `review_summaries` | Advisory reviewer summaries with citations (P1) | **Append-only** | LLM text about business facts: confidential |
+| `analyst_decisions` | Links a work item to its `decisions` row; reason code, note, four-eyes stages | **Append-only** | `note` is analyst free text: never logged/evented |
+
+Analyst decisions are ordinary `decisions` rows (`decided_by_kind = 'analyst'`). `cases.status = 'declined'` now
+also follows an analyst decline. Staff identity is the IdP `sub`; CHECKs exclude `@` so emails can't be stored.
+New id prefixes: `rvw_`, `asg_`, `adc_`, `apl_`, `aps_`, `sig_`, `rsm_`.
+
 ## Changes from the brief's table list
 
 The brief named tenants, cases, case_events, decisions, audit_log and idempotency_keys (core), plus tenant_keys,

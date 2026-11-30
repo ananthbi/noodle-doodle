@@ -124,6 +124,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/cases/{case_id}/appeal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add the merchant's details to the appeal of an automated decline.
+         * @description An automated decline (legal prohibition, ADR-0001 D6) opens a human-reviewed appeal automatically; the
+         *     merchant view shows it as `CaseView.appeal`. This endpoint adds the merchant's statement to that open
+         *     appeal (up to `AppealView.max_statements`, pinned pack `review.max_appeal_statements`). It never changes the
+         *     decision by itself: an analyst decides the appeal (`decideAppeal`).
+         *
+         *     Allowed only while the case has an open appeal; otherwise 409 `appeal_not_available` (no appeal on this
+         *     case, e.g. an analyst decline) or `appeal_closed` (already decided), and 409
+         *     `appeal_statement_limit_reached` once the cap is reached. The session must be claimed (ADR-0010 N2,
+         *     a statement may contain personal data): an unclaimed session gets 403 `claim_required`.
+         *
+         *     The statement is merchant free text: stored in `appeal_statements` only, never logged, never placed in
+         *     events or workflow inputs, shown to analysts as untrusted text and sent to an LLM only fenced.
+         */
+        post: operations["submitAppeal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/cases/{case_id}/events": {
         parameters: {
             query?: never;
@@ -159,6 +190,207 @@ export interface paths {
         get: operations["streamCaseEvents"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/review/cases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List open review items (T3 cases and appeals) with SLA age.
+         * @description The tenant's open human work items (`review_queue` rows with `closed_at IS NULL`): T3 cases
+         *     (`kind=review`) and appeals of automated declines (`kind=appeal`). Tenant comes from the token. Ordered by
+         *     `due_at` ascending (most urgent first) unless `sort=opened_at`; keyset cursor pagination.
+         *
+         *     Filters combine with AND. `assignee`: `me`, `unassigned`, `any` (default) or an analyst subject id
+         *     (`senior_analyst` only; an `analyst` asking for someone else's items gets 403 `forbidden`).
+         *     Age filters are on `opened_at` (time in queue), in whole hours.
+         *
+         *     Visibility (ADR-0010): analysts see queued (open) items only. Queue rows carry codes and categorical
+         *     facts only: no business name, description, website text or vendor payloads.
+         */
+        get: operations["listReviewQueue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/review/cases/{case_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the evidence pack for a case under review.
+         * @description Everything an analyst needs to decide (FR-4.2): profile, checks with vendor references, signals with their
+         *     source (injection signals include the fenced untrusted excerpt and its URL, J3), the risk breakdown of the
+         *     latest policy-engine decision, the pinned policy bundle, the decision history, the approval options derived
+         *     from the pinned bundle, the appeal (if any), an audit trail summary and, when available, the advisory
+         *     reviewer summary with citations (P1).
+         *
+         *     Visibility (ADR-0010): `analyst` may read cases with an open review item, and closed items they decided;
+         *     `senior_analyst` may read any case that has a review item. Anything else returns 404 (no existence oracle).
+         *     Personal data stays masked: the pack holds business facts, vendor references and tokens' existence only,
+         *     never revealed vault values (a purpose-bound reveal is a separate, audited flow, not in M2).
+         *     Reading the pack writes an audit entry (`review.viewed`).
+         *
+         *     Synchronous and read-only: no LLM or vendor call on this path. The reviewer summary is generated
+         *     asynchronously by the worker when the item opens.
+         */
+        get: operations["getReviewCase"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/review/cases/{case_id}/assign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Assign the open review item to an analyst.
+         * @description `assignee: "me"` claims an unassigned item (any analyst role). Assigning to another analyst, or taking over
+         *     an item someone else holds, needs `senior_analyst`. `review_item_id` must be the case's open item, otherwise
+         *     409 `review_item_not_open`. If `expected_assignee` is present and does not match the current assignee
+         *     (null = unassigned), 409 `review_assignment_conflict` (optimistic concurrency; two analysts cannot both
+         *     claim the same item). Appends a `review_assignments` row, updates the queue row, writes audit
+         *     `review.assigned` and emits `com.onboardkit.review.assigned.v1`.
+         */
+        post: operations["assignReviewCase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/review/cases/{case_id}/unassign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Return the open review item to the queue.
+         * @description The current assignee may unassign themselves; unassigning someone else needs `senior_analyst`. Same
+         *     `review_item_id` / `expected_assignee` rules as `assignReviewCase`. Unassigning an unassigned item is a
+         *     no-op that returns the current state.
+         */
+        post: operations["unassignReviewCase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/review/cases/{case_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve (T2) or decline a T3 case.
+         * @description Human decision on an open `kind=review` item (FR-4.3, ADR-0001). The caller must be the item's current
+         *     assignee (otherwise 409 `review_assignment_conflict`). Validated against the case's **pinned** bundle
+         *     (ADR-0002), loaded from `policy_bundles` by `cases.bundle_hash`; if it cannot be loaded the request fails
+         *     closed with 409 `pinned_bundle_unavailable` and nothing is written.
+         *
+         *     - `approve`: tier is always `T2_CONDITIONAL`. `monthly_limit` defaults to, and may not exceed, the pinned
+         *       T2 limit for the case (tighten-only); the pinned `post_review_conditions` always apply and
+         *       `additional_condition_codes` may add codes from the pinned `tier2_conditions`. `reason_code` must be in
+         *       the pinned `review.reason_codes.approve`. Anything outside these bounds is 422 `decision_outside_policy`.
+         *     - `decline`: `reason_code` from `review.reason_codes.decline` and a mandatory `note`. When the pinned
+         *       `review.four_eyes_decline_segments` contains the case's segment (P1, e.g. enterprise), the decline is
+         *       recorded as a proposal and the response is `202` with `status: awaiting_second_approval`; a different
+         *       `senior_analyst` completes it with `confirmReviewDecision`.
+         *
+         *     On a final decision the api writes, in one transaction: a `decisions` row (`decided_by_kind = analyst`,
+         *     `decided_by` = the analyst subject, the pinned bundle hash/version, inputs = the engine decision's inputs
+         *     plus the analyst's choice), an `analyst_decisions` row, closes the queue item, appends audit
+         *     `review.decided` and case events, then signals the case workflow (`review.decided`), which resumes
+         *     (approve -> payment link; decline -> declined). The merchant sees template copy only
+         *     (`decision.t2_conditional` with conditions, or `decision.declined_after_review`).
+         */
+        post: operations["decideReviewCase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/review/cases/{case_id}/decision/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Second analyst confirms or rejects a four-eyes decline proposal (P1).
+         * @description P1 (FR-4.3). `senior_analyst` only, and never the analyst who made the proposal (409
+         *     `four_eyes_conflict`). `confirm: true` writes the final decline exactly as `decideReviewCase` would;
+         *     `confirm: false` rejects the proposal and the item stays open with its assignee. Either way an
+         *     `analyst_decisions` row records the second analyst.
+         */
+        post: operations["confirmReviewDecision"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/review/cases/{case_id}/appeal/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide an appeal of an automated decline (uphold or overturn).
+         * @description Human decision on an open `kind=appeal` item (ADR-0001 D6). `senior_analyst` only, and the caller must be
+         *     the item's assignee. Validated against the pinned bundle like `decideReviewCase`.
+         *
+         *     - `uphold`: writes a `decisions` row with tier `DECLINE`, `decided_by_kind = analyst`, superseding the
+         *       automated decline, so the adverse outcome is owned by a person. Reason code from
+         *       `review.reason_codes.appeal_uphold`; `note` required. Merchant copy: `appeal.upheld`.
+         *     - `overturn`: writes a `T2_CONDITIONAL` decision superseding the decline, with the same limit and
+         *       condition rules as an approval. Reason code from `review.reason_codes.appeal_overturn`. The workflow
+         *       resumes to the payment link. Merchant copy: `appeal.overturned`.
+         *
+         *     Emits `com.onboardkit.appeal.decided.v1` (and `case.decided.v1`); audit `appeal.decided`.
+         */
+        post: operations["decideAppeal"];
         delete?: never;
         options?: never;
         head?: never;
@@ -343,6 +575,60 @@ export interface components {
          * @enum {string}
          */
         WebhookVendor: "paypal" | "persona" | "middesk";
+        /** @description Decision id (`decisions` row). */
+        DecisionId: string;
+        /** @description Review queue item id (`review_queue` row). */
+        ReviewItemId: string;
+        /** @description Analyst decision record id (`analyst_decisions` row; also a four-eyes proposal id). */
+        AnalystDecisionId: string;
+        /** @description Appeal id. */
+        AppealId: string;
+        /** @description Appeal statement id. */
+        AppealStatementId: string;
+        /** @description Persisted signal id (`case_signals` row). */
+        SignalId: string;
+        /** @description Reviewer summary id. */
+        ReviewSummaryId: string;
+        /**
+         * @description An analyst's IdP subject id (token `sub`). Opaque and pseudonymous; the pattern excludes `@` so an email
+         *     address can never be used as an identity here.
+         * @example idp|analyst-0001
+         */
+        AnalystSubject: string;
+        /** @description Stable snake_case machine code (reason, condition or signal code). */
+        Code: string;
+        /** @description Pack decision template id. */
+        TemplateId: string;
+        /** @description sha256 (hex) of the canonical composed policy bundle. */
+        BundleHash: string;
+        /** @description Policy bundle version (`<semver>+<hash[:12]>`). */
+        BundleVersion: string;
+        /**
+         * @description Human work item kind. `review` = a T3 case; `appeal` = an appeal of an automated decline.
+         * @enum {string}
+         */
+        ReviewKind: "review" | "appeal";
+        /**
+         * @description `breached` = past `due_at`; `due_soon` = due within the next 4 hours; `ok` = otherwise. Derived at read
+         *     time from `due_at` (review SLA from the pinned `review_sla_hours`, appeal SLA from the pinned
+         *     `appeal_sla_business_days`).
+         * @enum {string}
+         */
+        SlaState: "ok" | "due_soon" | "breached";
+        /**
+         * @description Citation target inside an evidence pack: `<kind>:<id>`, e.g. `check:sanctions`, `signal:sig_...`,
+         *     `risk:industry:travel_ticketing`, `decision:dec_...`, `profile:industry_id`, `audit:42`,
+         *     `appeal:aps_...`, `policy:bundle`. Every `evidence_ref` in a pack is unique; reviewer-summary citations
+         *     must resolve to one of them.
+         */
+        EvidenceRef: string;
+        /** @description Analyst reason code; must be in the pinned pack's `review.reason_codes` list for the outcome. */
+        AnalystReasonCode: string;
+        /**
+         * @description P1 (FR-4.4). Whether the analyst's outcome agrees with the advisory summary; logged for automation-bias monitoring, never an input to the decision.
+         * @enum {string}
+         */
+        SummaryAgreement: "agree" | "disagree" | "not_used";
         /**
          * @description RFC 9457 problem details. `type` is a stable URI per problem kind
          *     (`https://onboardkit.example/problems/<code>`); `code` is the stable machine-readable identifier clients
@@ -371,7 +657,7 @@ export interface components {
          * @description Stable problem codes. Adding a code is a minor change; removing or renaming one is breaking.
          * @enum {string}
          */
-        ProblemCode: "malformed_request" | "validation_failed" | "unauthenticated" | "forbidden" | "not_found" | "idempotency_key_missing" | "idempotency_key_reused" | "idempotency_request_in_progress" | "session_already_issued" | "case_state_conflict" | "profile_revision_conflict" | "tenant_slug_taken" | "payload_too_large" | "unsupported_media_type" | "rate_limited" | "webhook_signature_invalid" | "webhook_vendor_unknown" | "dependency_unavailable" | "internal_error";
+        ProblemCode: "malformed_request" | "validation_failed" | "unauthenticated" | "forbidden" | "not_found" | "idempotency_key_missing" | "idempotency_key_reused" | "idempotency_request_in_progress" | "session_already_issued" | "case_state_conflict" | "profile_revision_conflict" | "tenant_slug_taken" | "payload_too_large" | "unsupported_media_type" | "rate_limited" | "webhook_signature_invalid" | "webhook_vendor_unknown" | "dependency_unavailable" | "internal_error" | "claim_required" | "review_item_not_open" | "review_assignment_conflict" | "decision_outside_policy" | "pinned_bundle_unavailable" | "four_eyes_conflict" | "appeal_not_available" | "appeal_closed" | "appeal_statement_limit_reached";
         /** @description One validation error, located by RFC 6901 JSON Pointer into the request body. */
         FieldError: {
             pointer: string;
@@ -506,6 +792,41 @@ export interface components {
             sandbox: boolean;
             completed_at?: components["schemas"]["Timestamp"] | null;
         };
+        /**
+         * @description Merchant-facing appeal status. Copy comes from pack templates only (`decision.declined_legal` while open
+         *     with no statement, `appeal.received` after a statement, `appeal.upheld` / `appeal.overturned` when
+         *     decided). No reason codes, scores or analyst identity.
+         */
+        AppealView: {
+            id: components["schemas"]["AppealId"];
+            /** @enum {string} */
+            status: "open" | "decided";
+            /**
+             * @description Set when `status` is `decided`.
+             * @enum {string|null}
+             */
+            outcome?: "upheld" | "overturned" | null;
+            opened_at: components["schemas"]["Timestamp"];
+            /** @description When a human decision is due (pinned `appeal_sla_business_days`, business days). */
+            due_at: components["schemas"]["Timestamp"];
+            statements_submitted: number;
+            max_statements: number;
+            /** @description True while the appeal is open and below `max_statements` (and the session is claimed). */
+            can_submit: boolean;
+            decided_at?: components["schemas"]["Timestamp"] | null;
+            template_id: components["schemas"]["TemplateId"];
+            message: string;
+        };
+        /** @description The merchant's details for the appeal. Free text; may contain personal data. */
+        SubmitAppealRequest: {
+            /** @example We are a different company from the listed entity; our registration number is on our website. */
+            statement: string;
+        };
+        /** @description The statement was recorded. */
+        AppealAccepted: {
+            appeal: components["schemas"]["AppealView"];
+            event_cursor: components["schemas"]["EventCursor"];
+        };
         /** @description Merchant-facing projection of a case. */
         CaseView: {
             id: components["schemas"]["CaseId"];
@@ -523,6 +844,8 @@ export interface components {
             decision?: components["schemas"]["DecisionView"] | null;
             integration?: components["schemas"]["IntegrationRecommendation"] | null;
             payment?: components["schemas"]["PaymentView"] | null;
+            /** @description The appeal of an automated decline, when one exists (M2). Absent or null otherwise. */
+            appeal?: components["schemas"]["AppealView"] | null;
             live_at?: components["schemas"]["Timestamp"] | null;
             /** @description Time to first transaction (case creation to verified first payment), in seconds. */
             ttft_seconds?: number | null;
@@ -733,6 +1056,56 @@ export interface components {
              */
             type: "case.waitlisted";
         };
+        /** @description An automated decline opened a human-reviewed appeal; re-read the case for `appeal`. */
+        AppealOpenedStreamEvent: components["schemas"]["StreamEventBase"] & {
+            /** @constant */
+            type?: "appeal.opened";
+            data?: {
+                appeal_id: components["schemas"]["AppealId"];
+                due_at: components["schemas"]["Timestamp"];
+            };
+        } & {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "appeal.opened";
+        };
+        /** @description The merchant's appeal statement was recorded. The statement text is never on the stream. */
+        AppealStatementReceivedStreamEvent: components["schemas"]["StreamEventBase"] & {
+            /** @constant */
+            type?: "appeal.statement_received";
+            data?: {
+                appeal_id: components["schemas"]["AppealId"];
+                statements_submitted: number;
+                template_id: string;
+                message: string;
+            };
+        } & {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "appeal.statement_received";
+        };
+        /** @description An analyst decided the appeal. Copy is template-rendered; an overturn is followed by `case.decided`. */
+        AppealDecidedStreamEvent: components["schemas"]["StreamEventBase"] & {
+            /** @constant */
+            type?: "appeal.decided";
+            data?: {
+                appeal_id: components["schemas"]["AppealId"];
+                /** @enum {string} */
+                outcome: "upheld" | "overturned";
+                template_id: string;
+                message: string;
+            };
+        } & {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "appeal.decided";
+        };
         /** @description The resume cursor could not be replayed; re-read the case and continue from `id`. */
         StreamResyncEvent: components["schemas"]["StreamEventBase"] & {
             /** @constant */
@@ -749,7 +1122,369 @@ export interface components {
             type: "stream.resync";
         };
         /** @description One event on the case stream, discriminated by `type`. */
-        CaseStreamEvent: components["schemas"]["CaseCreatedStreamEvent"] | components["schemas"]["AgentMessageStreamEvent"] | components["schemas"]["ProfileDraftedStreamEvent"] | components["schemas"]["ProfileConfirmedStreamEvent"] | components["schemas"]["CheckStartedStreamEvent"] | components["schemas"]["CheckActionRequiredStreamEvent"] | components["schemas"]["CheckCompletedStreamEvent"] | components["schemas"]["CaseDecidedStreamEvent"] | components["schemas"]["IntegrationRecommendedStreamEvent"] | components["schemas"]["PaymentLinkCreatedStreamEvent"] | components["schemas"]["PaymentCompletedStreamEvent"] | components["schemas"]["CaseLiveStreamEvent"] | components["schemas"]["CaseWaitlistedStreamEvent"] | components["schemas"]["StreamResyncEvent"];
+        CaseStreamEvent: components["schemas"]["CaseCreatedStreamEvent"] | components["schemas"]["AgentMessageStreamEvent"] | components["schemas"]["ProfileDraftedStreamEvent"] | components["schemas"]["ProfileConfirmedStreamEvent"] | components["schemas"]["CheckStartedStreamEvent"] | components["schemas"]["CheckActionRequiredStreamEvent"] | components["schemas"]["CheckCompletedStreamEvent"] | components["schemas"]["CaseDecidedStreamEvent"] | components["schemas"]["IntegrationRecommendedStreamEvent"] | components["schemas"]["PaymentLinkCreatedStreamEvent"] | components["schemas"]["PaymentCompletedStreamEvent"] | components["schemas"]["CaseLiveStreamEvent"] | components["schemas"]["CaseWaitlistedStreamEvent"] | components["schemas"]["AppealOpenedStreamEvent"] | components["schemas"]["AppealStatementReceivedStreamEvent"] | components["schemas"]["AppealDecidedStreamEvent"] | components["schemas"]["StreamResyncEvent"];
+        /** @description One open human work item. Codes and categorical facts only (no business name or free text). */
+        ReviewQueueItem: {
+            review_item_id: components["schemas"]["ReviewItemId"];
+            case_id: components["schemas"]["CaseId"];
+            kind: components["schemas"]["ReviewKind"];
+            appeal_id?: components["schemas"]["AppealId"] | null;
+            opened_at: components["schemas"]["Timestamp"];
+            due_at: components["schemas"]["Timestamp"];
+            /** @description Seconds since `opened_at` at read time (SLA age). */
+            age_seconds: number;
+            sla_state: components["schemas"]["SlaState"];
+            assignee: components["schemas"]["AnalystSubject"] | null;
+            assigned_to_me: boolean;
+            assigned_at?: components["schemas"]["Timestamp"] | null;
+            industry_id: string;
+            region_id: string;
+            country: components["schemas"]["CountryCode"];
+            segment: components["schemas"]["Segment"];
+            /** @description Tier of the decision that opened the item (`T3_REVIEW` for reviews, `DECLINE` for appeals). */
+            tier: components["schemas"]["Tier"];
+            reason_codes: string[];
+            /** @description True when the case has a `prompt_injection_suspected` signal (queue chip, J3). */
+            has_injection_signal: boolean;
+        };
+        /** @description A cursor page of open review items. */
+        ReviewQueuePage: {
+            items: components["schemas"]["ReviewQueueItem"][];
+            next_cursor: string | null;
+        };
+        /**
+         * @description Attacker-controllable text captured as evidence (e.g. the injected text on a merchant website, J3). Render
+         *     as inert plain text in a visibly fenced block labelled with its source; never as HTML or Markdown, never
+         *     auto-linked, never passed to an LLM except inside delimiters (ADR-0015). Capped at capture time.
+         */
+        UntrustedExcerpt: {
+            /** @constant */
+            trust: "untrusted";
+            text: string;
+            truncated: boolean;
+            /** @description sha256 of the full fetched document the excerpt came from. */
+            content_sha256?: string | null;
+        };
+        ReviewCaseHeader: {
+            id: components["schemas"]["CaseId"];
+            status: components["schemas"]["CaseStatus"];
+            created_at: components["schemas"]["Timestamp"];
+            updated_at: components["schemas"]["Timestamp"];
+            claimed: boolean;
+            profile_confirmed_at?: components["schemas"]["Timestamp"] | null;
+        };
+        /** @description The merchant-confirmed business profile. `description` is merchant free text (render as plain text). */
+        ReviewProfile: {
+            evidence_ref: components["schemas"]["EvidenceRef"];
+            business_name?: string | null;
+            description?: string | null;
+            industry_id?: string | null;
+            industry_confidence: number;
+            /** @description True when the merchant picked the industry themselves (confidence 1.0, ADR-0001 corroboration). */
+            industry_merchant_chosen: boolean;
+            segment?: components["schemas"]["Segment"] | null;
+            country?: components["schemas"]["CountryCode"] | null;
+            channels: components["schemas"]["Channel"][];
+            /** Format: uri */
+            web_url?: string | null;
+            expected_monthly_volume?: components["schemas"]["Money"] | null;
+            confirmed_revision?: number | null;
+        };
+        /** @description One check with its vendor reference (FR-4.2). Never a vendor payload. */
+        ReviewCheck: {
+            evidence_ref: components["schemas"]["EvidenceRef"];
+            check: components["schemas"]["CheckName"];
+            status: components["schemas"]["CheckStatus"];
+            /** @enum {string|null} */
+            provider?: "persona" | "opensanctions" | "middesk" | "paypal" | "fetcher" | "mock" | null;
+            /** @enum {string|null} */
+            vendor_mode?: "mock" | "sandbox" | "live" | null;
+            /** @description Vendor object id (e.g. Persona inquiry id) for lookup in the vendor console. */
+            vendor_ref?: string | null;
+            match_score?: number | null;
+            secondary_attribute_match?: boolean | null;
+            reason_code?: string | null;
+            error_code?: string | null;
+            /**
+             * @description Web-presence category match (planned corroboration form, B10). Only on `web_presence`.
+             * @enum {string|null}
+             */
+            category_match?: "match" | "no_match" | "conflict" | "not_evaluated" | null;
+            attempt: number;
+            started_at: components["schemas"]["Timestamp"];
+            completed_at?: components["schemas"]["Timestamp"] | null;
+        };
+        /**
+         * @description A risk signal with its source. Signals only escalate (ADR-0001); an injection signal alone is never a
+         *     reason to decline. Website injections carry the source URL and a fenced excerpt (J3); a chat-message source
+         *     references the message id only.
+         */
+        ReviewSignal: {
+            id: components["schemas"]["SignalId"];
+            evidence_ref: components["schemas"]["EvidenceRef"];
+            code: components["schemas"]["Code"];
+            /** @enum {string} */
+            source_kind: "website" | "merchant_message" | "check" | "policy" | "system";
+            source_ref?: string | null;
+            /** @description The fetched URL the excerpt came from (`website` only). Display as text, not a live link. */
+            source_url?: string | null;
+            untrusted_excerpt?: components["schemas"]["UntrustedExcerpt"] | null;
+            detector: string;
+            detected_at: components["schemas"]["Timestamp"];
+        };
+        RiskItem: {
+            code: string;
+            points: number;
+        };
+        /** @description Score, tier and reasons of the latest policy-engine decision. */
+        RiskBreakdown: {
+            evidence_ref: components["schemas"]["EvidenceRef"];
+            risk_score: number;
+            tier: components["schemas"]["Tier"];
+            items: components["schemas"]["RiskItem"][];
+            reason_codes: string[];
+            thresholds: {
+                auto_approve_max: number;
+                conditional_max: number;
+            };
+        };
+        /** @description The bundle pinned at confirmation; every decision on the case uses it (ADR-0002). */
+        PinnedPolicy: {
+            evidence_ref: components["schemas"]["EvidenceRef"];
+            bundle_hash: components["schemas"]["BundleHash"];
+            bundle_version: components["schemas"]["BundleVersion"];
+            pinned_at?: components["schemas"]["Timestamp"] | null;
+            required_checks: components["schemas"]["CheckName"][];
+            review_sla_hours: number;
+            appeal_sla_business_days: number;
+        };
+        /** @description One `decisions` row (policy engine or analyst). */
+        DecisionRecord: {
+            id: components["schemas"]["DecisionId"];
+            evidence_ref: components["schemas"]["EvidenceRef"];
+            tier: components["schemas"]["Tier"];
+            /** @enum {string} */
+            decided_by_kind: "policy_engine" | "analyst";
+            /** @description `policy_engine` or an analyst subject id. */
+            decided_by: string;
+            reason_codes: string[];
+            condition_codes: components["schemas"]["Code"][];
+            monthly_limit?: components["schemas"]["Money"] | null;
+            legal_prohibition: boolean;
+            template_id: components["schemas"]["TemplateId"];
+            bundle_version: components["schemas"]["BundleVersion"];
+            supersedes_id?: components["schemas"]["DecisionId"] | null;
+            created_at: components["schemas"]["Timestamp"];
+        };
+        /** @description A condition from the pinned bundle with its rendered template text. */
+        ConditionOption: {
+            code: components["schemas"]["Code"];
+            template_id: components["schemas"]["TemplateId"];
+            text: string;
+        };
+        /**
+         * @description What the pinned bundle allows an analyst to choose (computed server-side; the decision endpoints enforce
+         *     the same bounds). Approvals are always T2.
+         */
+        ApprovalOptions: {
+            /** @constant */
+            tier: "T2_CONDITIONAL";
+            max_monthly_limit: components["schemas"]["Money"];
+            /** @description Pinned `post_review_conditions`; always applied. */
+            mandatory_conditions: components["schemas"]["ConditionOption"][];
+            /** @description Pinned `tier2_conditions` not already mandatory. */
+            optional_conditions: components["schemas"]["ConditionOption"][];
+            reason_codes: {
+                approve: components["schemas"]["AnalystReasonCode"][];
+                decline: components["schemas"]["AnalystReasonCode"][];
+                appeal_uphold: components["schemas"]["AnalystReasonCode"][];
+                appeal_overturn: components["schemas"]["AnalystReasonCode"][];
+            };
+            /** @description P1. True when the pinned `review.four_eyes_decline_segments` includes the case's segment. */
+            four_eyes_required_for_decline: boolean;
+        };
+        AppealStatementView: {
+            id: components["schemas"]["AppealStatementId"];
+            evidence_ref: components["schemas"]["EvidenceRef"];
+            submitted_at: components["schemas"]["Timestamp"];
+            /** @description Merchant free text. Untrusted; render as plain text. */
+            text: string;
+        };
+        /** @description Analyst view of the appeal. */
+        ReviewAppeal: {
+            id: components["schemas"]["AppealId"];
+            /** @enum {string} */
+            status: "open" | "decided";
+            /** @enum {string|null} */
+            outcome?: "upheld" | "overturned" | null;
+            appealed_decision_id: components["schemas"]["DecisionId"];
+            opened_at: components["schemas"]["Timestamp"];
+            due_at: components["schemas"]["Timestamp"];
+            statements: components["schemas"]["AppealStatementView"][];
+            decided_at?: components["schemas"]["Timestamp"] | null;
+        };
+        AuditEntrySummary: {
+            seq: number;
+            evidence_ref: components["schemas"]["EvidenceRef"];
+            occurred_at: components["schemas"]["Timestamp"];
+            /** @enum {string} */
+            actor_type: "system" | "merchant" | "staff" | "service";
+            /** @description Pseudonymous (mrc_ id, IdP subject id or service name). */
+            actor_id: string;
+            action: string;
+            object_type: string;
+            object_id: string;
+        };
+        /** @description The case's audit entries (ids and codes only), newest last, capped at 100. */
+        AuditTrailSummary: {
+            entries: components["schemas"]["AuditEntrySummary"][];
+            total: number;
+            truncated: boolean;
+        };
+        SummaryClaim: {
+            text: string;
+            citations: components["schemas"]["EvidenceRef"][];
+        };
+        /**
+         * @description P1 (FR-4.2, ADR-0015). LLM-written, **advisory** summary. Every claim cites evidence refs in this pack;
+         *     claims whose citations do not resolve are dropped before serving (`dropped_claims`). Contains no tier,
+         *     score, limit, recommendation or decision field (ADR-0001) and is never an input to a decision.
+         */
+        ReviewerSummary: {
+            id: components["schemas"]["ReviewSummaryId"];
+            /** @constant */
+            advisory: true;
+            generated_at: components["schemas"]["Timestamp"];
+            /** @enum {string} */
+            generator: "offline" | "anthropic";
+            model?: string | null;
+            prompt_version: string;
+            claims: components["schemas"]["SummaryClaim"][];
+            dropped_claims: number;
+        };
+        /** @description P1. A four-eyes decline proposal awaiting a second analyst. */
+        PendingProposal: {
+            proposal_id: components["schemas"]["AnalystDecisionId"];
+            proposed_by: components["schemas"]["AnalystSubject"];
+            proposed_at: components["schemas"]["Timestamp"];
+            /** @constant */
+            outcome: "decline";
+            reason_code: components["schemas"]["AnalystReasonCode"];
+        };
+        /** @description The evidence pack (FR-4.2). P1 members (`reviewer_summary`, `pending_proposal`) are optional. */
+        ReviewCaseEvidence: {
+            case: components["schemas"]["ReviewCaseHeader"];
+            review_item: components["schemas"]["ReviewQueueItem"];
+            profile: components["schemas"]["ReviewProfile"];
+            checks: components["schemas"]["ReviewCheck"][];
+            signals: components["schemas"]["ReviewSignal"][];
+            risk: components["schemas"]["RiskBreakdown"] | null;
+            policy: components["schemas"]["PinnedPolicy"];
+            decisions: components["schemas"]["DecisionRecord"][];
+            approval_options: components["schemas"]["ApprovalOptions"] | null;
+            appeal?: components["schemas"]["ReviewAppeal"] | null;
+            audit_trail: components["schemas"]["AuditTrailSummary"];
+            reviewer_summary?: components["schemas"]["ReviewerSummary"] | null;
+            pending_proposal?: components["schemas"]["PendingProposal"] | null;
+            /** @description Digest of this pack's evidence (summary staleness, FR-4.4). */
+            evidence_sha256?: string;
+        };
+        AssignReviewRequest: {
+            review_item_id: components["schemas"]["ReviewItemId"];
+            /** @description `me` or an analyst subject id (senior_analyst only). */
+            assignee: string;
+            /** @description Current assignee the caller expects (null = unassigned). Mismatch -> 409. */
+            expected_assignee?: components["schemas"]["AnalystSubject"] | null;
+        };
+        UnassignReviewRequest: {
+            review_item_id: components["schemas"]["ReviewItemId"];
+            expected_assignee?: components["schemas"]["AnalystSubject"] | null;
+        };
+        ReviewAssignment: {
+            review_item_id: components["schemas"]["ReviewItemId"];
+            assignee: components["schemas"]["AnalystSubject"] | null;
+            assigned_at?: components["schemas"]["Timestamp"] | null;
+            assigned_to_me: boolean;
+        };
+        /** @description Approve a T3 case at T2 within the pinned bundle's bounds. */
+        ApproveReviewDecision: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            outcome: "approve";
+            review_item_id: components["schemas"]["ReviewItemId"];
+            /** @constant */
+            tier: "T2_CONDITIONAL";
+            reason_code: components["schemas"]["AnalystReasonCode"];
+            /** @description Defaults to, and may not exceed, `approval_options.max_monthly_limit`. */
+            monthly_limit?: components["schemas"]["Money"];
+            additional_condition_codes?: components["schemas"]["Code"][];
+            /** @description Internal analyst note. Never shown to the merchant, logged or put in events. */
+            note?: string;
+            summary_agreement?: components["schemas"]["SummaryAgreement"];
+        };
+        /** @description Decline a T3 case. Note is mandatory. */
+        DeclineReviewDecision: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            outcome: "decline";
+            review_item_id: components["schemas"]["ReviewItemId"];
+            reason_code: components["schemas"]["AnalystReasonCode"];
+            note: string;
+            summary_agreement?: components["schemas"]["SummaryAgreement"];
+        };
+        ReviewDecisionRequest: components["schemas"]["ApproveReviewDecision"] | components["schemas"]["DeclineReviewDecision"];
+        ReviewDecisionResult: {
+            /** @enum {string} */
+            status: "decided" | "awaiting_second_approval" | "proposal_rejected";
+            review_item_id: components["schemas"]["ReviewItemId"];
+            decision_id: components["schemas"]["DecisionId"] | null;
+            proposal_id: components["schemas"]["AnalystDecisionId"] | null;
+            case_status: components["schemas"]["CaseStatus"];
+            tier?: components["schemas"]["Tier"] | null;
+            decided_at?: components["schemas"]["Timestamp"] | null;
+        };
+        ConfirmReviewDecisionRequest: {
+            proposal_id: components["schemas"]["AnalystDecisionId"];
+            confirm: boolean;
+            note?: string;
+        };
+        UpholdAppealDecision: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            outcome: "uphold";
+            appeal_id: components["schemas"]["AppealId"];
+            reason_code: components["schemas"]["AnalystReasonCode"];
+            note: string;
+            summary_agreement?: components["schemas"]["SummaryAgreement"];
+        };
+        OverturnAppealDecision: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            outcome: "overturn";
+            appeal_id: components["schemas"]["AppealId"];
+            reason_code: components["schemas"]["AnalystReasonCode"];
+            note: string;
+            monthly_limit?: components["schemas"]["Money"];
+            additional_condition_codes?: components["schemas"]["Code"][];
+            summary_agreement?: components["schemas"]["SummaryAgreement"];
+        };
+        AppealDecisionRequest: components["schemas"]["UpholdAppealDecision"] | components["schemas"]["OverturnAppealDecision"];
+        AppealDecisionResult: {
+            appeal_id: components["schemas"]["AppealId"];
+            /** @enum {string} */
+            outcome: "upheld" | "overturned";
+            decision_id: components["schemas"]["DecisionId"];
+            case_status: components["schemas"]["CaseStatus"];
+            decided_at: components["schemas"]["Timestamp"];
+        };
         /** @description Webhook receipt acknowledgement. */
         WebhookAck: {
             /** @enum {string} */
@@ -818,7 +1553,10 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description Authenticated but not allowed (role or tenant). */
+        /**
+         * @description Authenticated but not allowed: missing role or tenant (`forbidden`), or an unclaimed merchant session for an
+         *     action that needs a claimed one (`claim_required`).
+         */
         Forbidden: {
             headers: {
                 [name: string]: unknown;
@@ -839,7 +1577,9 @@ export interface components {
         /**
          * @description State conflict (`case_state_conflict`, `profile_revision_conflict`, `tenant_slug_taken`), a concurrent
          *     request with the same Idempotency-Key (`idempotency_request_in_progress`), or a session replay after the
-         *     token was already released (`session_already_issued`).
+         *     token was already released (`session_already_issued`). Review and appeal conflicts (M2):
+         *     `review_item_not_open`, `review_assignment_conflict`, `pinned_bundle_unavailable`, `four_eyes_conflict`,
+         *     `appeal_not_available`, `appeal_closed`, `appeal_statement_limit_reached`.
          */
         Conflict: {
             headers: {
@@ -867,7 +1607,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description Body failed validation (`validation_failed`, with `errors`) or the Idempotency-Key was reused with a different body (`idempotency_key_reused`). */
+        /** @description Body failed validation (`validation_failed`, with `errors`), an analyst decision is outside what the pinned policy allows (`decision_outside_policy`, with `errors`), or the Idempotency-Key was reused with a different body (`idempotency_key_reused`). */
         UnprocessableContent: {
             headers: {
                 [name: string]: unknown;
@@ -1153,6 +1893,53 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
+    submitAppeal: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated unique key for this logical operation (UUIDv4 or UUIDv7 recommended). Sent as a bare
+                 *     token or as an RFC 9651 sf-string (quoted); both are accepted. Scoped to (tenant, principal, method,
+                 *     route); retained 24 h.
+                 * @example 0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description Case id (`case_` + UUIDv7). */
+                case_id: components["parameters"]["CaseId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubmitAppealRequest"];
+            };
+        };
+        responses: {
+            /** @description Statement recorded; the appeal stays with an analyst. Updates arrive on the case event stream. */
+            202: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppealAccepted"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["UnprocessableContent"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
     streamCaseEvents: {
         parameters: {
             query?: {
@@ -1186,6 +1973,328 @@ export interface operations {
             404: components["responses"]["NotFound"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalError"];
+        };
+    };
+    listReviewQueue: {
+        parameters: {
+            query?: {
+                /** @description Work item kind. */
+                kind?: components["schemas"]["ReviewKind"];
+                /** @description Confirmed industry pack id. */
+                industry?: string;
+                /** @description Region pack id (M2 has only `na`). */
+                region?: string;
+                /** @description ISO 3166-1 alpha-2 country. */
+                country?: components["schemas"]["CountryCode"];
+                /** @description Merchant segment. */
+                segment?: components["schemas"]["Segment"];
+                /** @description `me`, `unassigned`, `any` (default), or an analyst subject id (senior_analyst only). */
+                assignee?: string;
+                /** @description SLA state filter. */
+                sla_state?: components["schemas"]["SlaState"];
+                /** @description Only items in the queue for at least this many hours. */
+                min_age_hours?: number;
+                /** @description Only items in the queue for at most this many hours. */
+                max_age_hours?: number;
+                /** @description `due_at` (default, most urgent first) or `opened_at` (oldest first). */
+                sort?: "due_at" | "opened_at";
+                /** @description Page size. */
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: components["parameters"]["PageCursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of open review items. */
+            200: {
+                headers: {
+                    /** @description Always `no-store`. */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewQueuePage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getReviewCase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Case id (`case_` + UUIDv7). */
+                case_id: components["parameters"]["CaseId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The evidence pack. */
+            200: {
+                headers: {
+                    /** @description Always `no-store`. */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewCaseEvidence"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    assignReviewCase: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated unique key for this logical operation (UUIDv4 or UUIDv7 recommended). Sent as a bare
+                 *     token or as an RFC 9651 sf-string (quoted); both are accepted. Scoped to (tenant, principal, method,
+                 *     route); retained 24 h.
+                 * @example 0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description Case id (`case_` + UUIDv7). */
+                case_id: components["parameters"]["CaseId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description The item's assignment after the change. */
+            200: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewAssignment"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["UnprocessableContent"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    unassignReviewCase: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated unique key for this logical operation (UUIDv4 or UUIDv7 recommended). Sent as a bare
+                 *     token or as an RFC 9651 sf-string (quoted); both are accepted. Scoped to (tenant, principal, method,
+                 *     route); retained 24 h.
+                 * @example 0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description Case id (`case_` + UUIDv7). */
+                case_id: components["parameters"]["CaseId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UnassignReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description The item's assignment after the change. */
+            200: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewAssignment"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["UnprocessableContent"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    decideReviewCase: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated unique key for this logical operation (UUIDv4 or UUIDv7 recommended). Sent as a bare
+                 *     token or as an RFC 9651 sf-string (quoted); both are accepted. Scoped to (tenant, principal, method,
+                 *     route); retained 24 h.
+                 * @example 0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description Case id (`case_` + UUIDv7). */
+                case_id: components["parameters"]["CaseId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Decided. */
+            200: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewDecisionResult"];
+                };
+            };
+            /** @description Decline recorded as a four-eyes proposal (P1); awaiting a second analyst. */
+            202: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewDecisionResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["UnprocessableContent"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    confirmReviewDecision: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated unique key for this logical operation (UUIDv4 or UUIDv7 recommended). Sent as a bare
+                 *     token or as an RFC 9651 sf-string (quoted); both are accepted. Scoped to (tenant, principal, method,
+                 *     route); retained 24 h.
+                 * @example 0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description Case id (`case_` + UUIDv7). */
+                case_id: components["parameters"]["CaseId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmReviewDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description The proposal was confirmed (decided) or rejected (item still open). */
+            200: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewDecisionResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["UnprocessableContent"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    decideAppeal: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated unique key for this logical operation (UUIDv4 or UUIDv7 recommended). Sent as a bare
+                 *     token or as an RFC 9651 sf-string (quoted); both are accepted. Scoped to (tenant, principal, method,
+                 *     route); retained 24 h.
+                 * @example 0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description Case id (`case_` + UUIDv7). */
+                case_id: components["parameters"]["CaseId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppealDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Appeal decided. */
+            200: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppealDecisionResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["UnprocessableContent"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
     receiveVendorWebhook: {

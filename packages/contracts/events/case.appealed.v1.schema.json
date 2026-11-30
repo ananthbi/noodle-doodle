@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://onboardkit.example/schemas/events/case.appealed.v1.schema.json",
+  "title": "com.onboardkit.case.appealed.v1",
+  "description": "The merchant added a statement to an open appeal. The statement text is free text and never appears in events.",
+  "allOf": [{ "$ref": "cloudevent-envelope.schema.json" }],
+  "properties": {
+    "type": { "const": "com.onboardkit.case.appealed.v1" },
+    "source": { "const": "/onboardkit/api" },
+    "dataschema": { "const": "https://onboardkit.example/schemas/events/case.appealed.v1.schema.json#/$defs/data" },
+    "data": { "$ref": "#/$defs/data" }
+  },
+  "$defs": {
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["case_id", "appeal_id", "statement_id", "statements_submitted"],
+      "properties": {
+        "case_id": { "$ref": "common.schema.json#/$defs/CaseId" },
+        "appeal_id": { "$ref": "common.schema.json#/$defs/AppealId" },
+        "statement_id": { "$ref": "common.schema.json#/$defs/AppealStatementId" },
+        "statements_submitted": { "type": "integer", "minimum": 1 }
+      }
+    }
+  }
+}

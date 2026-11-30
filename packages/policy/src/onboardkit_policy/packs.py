@@ -117,10 +117,56 @@ class SanctionsPolicy(Frozen):
 
 class DecisionTemplate(Frozen):
     outcome: Literal[
-        "approved", "approved_with_conditions", "in_review", "declined", "waitlisted", "condition"
+        "approved",
+        "approved_with_conditions",
+        "in_review",
+        "declined",
+        "waitlisted",
+        "condition",
+        "appeal",
     ]
     text: Annotated[str, Field(min_length=1, max_length=2000)]
     variables: tuple[str, ...] = ()
+
+
+class WebCategoryMatch(Frozen):
+    """Planned second corroboration form (ADR-0001 change log); not read by decide() yet."""
+
+    enabled: bool = False
+    min_distinct_keyword_hits: Annotated[int, Field(ge=1, le=20)]
+    conflicting_industries: dict[PackId, tuple[PackId, ...]]
+
+
+class WebPolicyScan(Frozen):
+    terms: tuple[str, ...] = Field(min_length=1)
+    min_term_hits: Annotated[int, Field(ge=1, le=10)]
+    candidate_paths: tuple[str, ...] = Field(max_length=5)
+    when_found: Literal["pass"]
+    when_missing: Literal["warn", "needs_document", "review"]
+    when_unreachable: Literal["error", "needs_document"]
+
+
+class CheckType(Frozen):
+    """Pack parameters for a code executor (e.g. refund_policy, J4)."""
+
+    executor: Literal["web_policy_scan"]
+    provider: Literal["fetcher"]
+    web_policy_scan: WebPolicyScan | None = None
+
+
+class ReviewReasonCodes(Frozen):
+    approve: tuple[Code, ...] = Field(min_length=1)
+    decline: tuple[Code, ...] = Field(min_length=1)
+    appeal_uphold: tuple[Code, ...] = Field(min_length=1)
+    appeal_overturn: tuple[Code, ...] = Field(min_length=1)
+
+
+class ReviewPolicy(Frozen):
+    """Human review and appeal settings (M2)."""
+
+    reason_codes: ReviewReasonCodes
+    four_eyes_decline_segments: tuple[Segment, ...] = ()
+    max_appeal_statements: Annotated[int, Field(ge=1, le=20)]
 
 
 class GlobalPolicy(Frozen):
@@ -133,6 +179,9 @@ class GlobalPolicy(Frozen):
     #: Industries adjacent to restricted ones: an AI-proposed, merchant-confirmed-unedited
     #: classification into one of these needs corroboration before any approval (threat T-L3).
     corroboration_required_industries: tuple[PackId, ...] = ()
+    web_category_match: WebCategoryMatch | None = None
+    check_types: dict[CheckName, CheckType] = Field(default_factory=dict)
+    review: ReviewPolicy | None = None
     sanctions: SanctionsPolicy
     tier2_conditions: tuple[Condition, ...]
     post_review_conditions: tuple[Condition, ...]

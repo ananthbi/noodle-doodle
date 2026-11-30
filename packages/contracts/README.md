@@ -53,7 +53,8 @@ Narrative for the data model: [`docs/architecture/data-model.md`](../../docs/arc
     at most 20 characters, per the spec.
 - Types in M1: `case.created`, `profile.drafted`, `profile.confirmed`, `check.completed`, `case.decided`,
   `payment.completed`, `case.live` (one `*.v1.schema.json` each). The api produces `case.created`; the worker
-  produces the rest.
+  produces the rest. M2 adds `review.queued` and `appeal.opened` (worker) and `review.assigned`,
+  `review.decided`, `case.appealed` and `appeal.decided` (api).
 - **No PII, by construction:** every `data` schema sets `additionalProperties: false` and contains only ids, codes,
   enums and numbers. There are no names, emails, addresses, URLs, business descriptions, message text or vendor
   payloads.

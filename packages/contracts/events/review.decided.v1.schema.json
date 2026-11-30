@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://onboardkit.example/schemas/events/review.decided.v1.schema.json",
+  "title": "com.onboardkit.review.decided.v1",
+  "description": "An analyst decided a T3 case against the pinned bundle (ADR-0001, ADR-0002). Emitted with case.decided.v1 (decided_by_kind analyst). The analyst note is free text and never appears here.",
+  "allOf": [{ "$ref": "cloudevent-envelope.schema.json" }],
+  "properties": {
+    "type": { "const": "com.onboardkit.review.decided.v1" },
+    "source": { "const": "/onboardkit/api" },
+    "dataschema": { "const": "https://onboardkit.example/schemas/events/review.decided.v1.schema.json#/$defs/data" },
+    "data": { "$ref": "#/$defs/data" }
+  },
+  "$defs": {
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "case_id",
+        "review_item_id",
+        "analyst_decision_id",
+        "decision_id",
+        "outcome",
+        "tier",
+        "reason_code",
+        "condition_codes",
+        "monthly_limit",
+        "analyst_sub",
+        "second_analyst_sub",
+        "bundle_hash",
+        "bundle_version",
+        "within_sla"
+      ],
+      "properties": {
+        "case_id": { "$ref": "common.schema.json#/$defs/CaseId" },
+        "review_item_id": { "$ref": "common.schema.json#/$defs/ReviewItemId" },
+        "analyst_decision_id": { "$ref": "common.schema.json#/$defs/AnalystDecisionId" },
+        "decision_id": { "$ref": "common.schema.json#/$defs/DecisionId" },
+        "outcome": { "type": "string", "enum": ["approve", "decline"] },
+        "tier": { "type": "string", "enum": ["T2_CONDITIONAL", "DECLINE"] },
+        "reason_code": { "$ref": "common.schema.json#/$defs/Code" },
+        "condition_codes": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/Code" } },
+        "monthly_limit": {
+          "oneOf": [{ "$ref": "common.schema.json#/$defs/Money" }, { "type": "null" }]
+        },
+        "analyst_sub": { "$ref": "common.schema.json#/$defs/AnalystSubject" },
+        "second_analyst_sub": {
+          "description": "Four-eyes confirmer (P1); null when not required.",
+          "oneOf": [{ "$ref": "common.schema.json#/$defs/AnalystSubject" }, { "type": "null" }]
+        },
+        "bundle_hash": { "$ref": "common.schema.json#/$defs/BundleHash" },
+        "bundle_version": { "$ref": "common.schema.json#/$defs/BundleVersion" },
+        "within_sla": { "type": "boolean" }
+      },
+      "if": { "properties": { "outcome": { "const": "approve" } } },
+      "then": { "properties": { "tier": { "const": "T2_CONDITIONAL" } } },
+      "else": { "properties": { "tier": { "const": "DECLINE" }, "monthly_limit": { "type": "null" } } }
+    }
+  }
+}

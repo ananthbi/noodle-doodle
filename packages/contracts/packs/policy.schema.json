@@ -58,6 +58,52 @@
       "uniqueItems": true,
       "items": { "$ref": "common.schema.json#/$defs/PackId" }
     },
+    "web_category_match": {
+      "description": "M2 (ADR-0001 change log 2026-11-29): planned second form of industry corroboration, executed in deterministic worker code (never an LLM). The industry counts as corroborated by the website only when: enabled; the web_presence check passed; at least min_distinct_keyword_hits distinct keywords of the confirmed industry pack appear in the fetched site text; no keyword of any industry listed under conflicting_industries[industry] appears; and the case has no prompt_injection_suspected signal. It only removes industry_uncorroborated; it never lowers a tier otherwise. Enabling it, lowering min_distinct_keyword_hits or removing a conflicting industry loosens policy and needs platform approval (guardrail to add with the executor, backlog task 10). Validator rule to add with it: every id in conflicting_industries is an industry pack.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "min_distinct_keyword_hits", "conflicting_industries"],
+      "properties": {
+        "enabled": { "type": "boolean", "default": false },
+        "min_distinct_keyword_hits": { "type": "integer", "minimum": 1, "maximum": 20 },
+        "conflicting_industries": {
+          "type": "object",
+          "propertyNames": { "$ref": "common.schema.json#/$defs/PackId" },
+          "additionalProperties": { "$ref": "common.schema.json#/$defs/PackIdList" }
+        }
+      }
+    },
+    "check_types": {
+      "description": "Parameters for pack-configured check executors (ADR-0002: a new check type is code plus pack parameters). Checks not listed use their built-in executor. M2: refund_policy (J4).",
+      "type": "object",
+      "propertyNames": { "$ref": "common.schema.json#/$defs/CheckName" },
+      "additionalProperties": { "$ref": "#/$defs/CheckType" }
+    },
+    "review": {
+      "description": "M2 human review and appeal settings (ADR-0001, FR-4.3). Analyst reason codes must come from these lists. four_eyes_decline_segments (P1): segments whose analyst declines need a second senior_analyst; removing a segment loosens policy.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reason_codes", "four_eyes_decline_segments", "max_appeal_statements"],
+      "properties": {
+        "reason_codes": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["approve", "decline", "appeal_uphold", "appeal_overturn"],
+          "properties": {
+            "approve": { "$ref": "#/$defs/CodeList" },
+            "decline": { "$ref": "#/$defs/CodeList" },
+            "appeal_uphold": { "$ref": "#/$defs/CodeList" },
+            "appeal_overturn": { "$ref": "#/$defs/CodeList" }
+          }
+        },
+        "four_eyes_decline_segments": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "common.schema.json#/$defs/Segment" }
+        },
+        "max_appeal_statements": { "type": "integer", "minimum": 1, "maximum": 20 }
+      }
+    },
     "sanctions": {
       "description": "Decline protocol thresholds on the vendor match score (ADR-0001 D6). Score >= auto_decline_min_score AND a secondary attribute match -> legal_prohibition decline. review_min_score <= score < auto_decline_min_score (or a strong score without a secondary match) -> potential match, T3.",
       "type": "object",
@@ -119,7 +165,7 @@
       "properties": {
         "outcome": {
           "type": "string",
-          "enum": ["approved", "approved_with_conditions", "in_review", "declined", "waitlisted", "condition"]
+          "enum": ["approved", "approved_with_conditions", "in_review", "declined", "waitlisted", "condition", "appeal"]
         },
         "text": { "type": "string", "minLength": 1, "maxLength": 2000 },
         "variables": {
@@ -139,6 +185,43 @@
             ]
           }
         }
+      }
+    },
+    "CodeList": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "$ref": "common.schema.json#/$defs/Code" }
+    },
+    "CheckType": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["executor", "provider"],
+      "properties": {
+        "executor": { "type": "string", "enum": ["web_policy_scan"] },
+        "provider": { "type": "string", "enum": ["fetcher"] },
+        "web_policy_scan": { "$ref": "#/$defs/WebPolicyScan" }
+      },
+      "if": { "properties": { "executor": { "const": "web_policy_scan" } } },
+      "then": { "required": ["web_policy_scan"] }
+    },
+    "WebPolicyScan": {
+      "description": "Looks for a published policy on the merchant's site through the sandboxed fetcher: the confirmed web_url plus each candidate path on the same origin (max 6 fetches). Found = at least min_term_hits distinct terms in one page. Deterministic; site text is untrusted and never reaches an LLM here. Mapping outcomes to a more permissive status (e.g. when_missing needs_document -> warn) loosens policy.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["terms", "min_term_hits", "candidate_paths", "when_found", "when_missing", "when_unreachable"],
+      "properties": {
+        "terms": { "allOf": [{ "$ref": "common.schema.json#/$defs/KeywordList" }], "minItems": 1 },
+        "min_term_hits": { "type": "integer", "minimum": 1, "maximum": 10 },
+        "candidate_paths": {
+          "type": "array",
+          "maxItems": 5,
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^/[A-Za-z0-9._~/-]{0,100}$" }
+        },
+        "when_found": { "type": "string", "enum": ["pass"] },
+        "when_missing": { "type": "string", "enum": ["warn", "needs_document", "review"] },
+        "when_unreachable": { "type": "string", "enum": ["error", "needs_document"] }
       }
     },
     "RequiredTemplates": {

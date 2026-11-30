@@ -62,6 +62,74 @@ Contracts (1–3) → backend and agents in parallel (4–13) → frontend (14�
 Rough size: 18 tasks, each ≤ 1 day, about 3–4× the M1 CI-fix round. Same verification bar as M1: everything runs
 locally and in CI on synthetic data only.
 
+## M2 contracts (tasks 1–3, drafted 2026-11-30; implement against these)
+
+**OpenAPI** (`packages/contracts/openapi.yaml`, version 0.2.0, additive only). Staff auth is `staffBearer` with
+tenant-scoped roles in the security array (`analyst`, `senior_analyst`; alternatives are ORed). The tenant comes
+from the IdP org claim, mapped server-side. Every POST takes `Idempotency-Key` and every operation documents 429.
+
+| Method + path | operationId | Roles | Notes |
+|---|---|---|---|
+| `GET /v1/review/cases` | `listReviewQueue` | analyst, senior_analyst | Filters `kind`, `industry`, `region`, `country`, `segment`, `assignee` (`me`/`unassigned`/`any`/sub; another analyst's sub needs senior), `sla_state`, `min_age_hours`, `max_age_hours`, `sort` (`due_at`/`opened_at`), `limit`, `cursor` → `ReviewQueuePage` |
+| `GET /v1/review/cases/{case_id}` | `getReviewCase` | analyst, senior_analyst | `ReviewCaseEvidence`: case, review_item, profile, checks (vendor_ref, match_score, `category_match`), signals (`source_url` + `UntrustedExcerpt`), risk, pinned policy, decisions, `approval_options`, appeal, audit_trail, optional P1 `reviewer_summary` / `pending_proposal`. Every item has an `evidence_ref` |
+| `POST /v1/review/cases/{case_id}/assign` | `assignReviewCase` | analyst (self), senior (others/takeover) | `{review_item_id, assignee, expected_assignee?}` → `ReviewAssignment` |
+| `POST /v1/review/cases/{case_id}/unassign` | `unassignReviewCase` | assignee or senior | `{review_item_id, expected_assignee?}` |
+| `POST /v1/review/cases/{case_id}/decision` | `decideReviewCase` | assignee | `ReviewDecisionRequest` oneOf `approve` (tier `T2_CONDITIONAL`, `reason_code`, `monthly_limit?` ≤ pinned T2, `additional_condition_codes?` ⊆ pinned tier2_conditions, `note?`) / `decline` (`reason_code`, `note`). 200 decided, 202 four-eyes proposal (P1) |
+| `POST /v1/review/cases/{case_id}/decision/confirm` | `confirmReviewDecision` | senior ≠ proposer (P1) | `{proposal_id, confirm, note?}` |
+| `POST /v1/review/cases/{case_id}/appeal/decision` | `decideAppeal` | senior_analyst, assignee | oneOf `uphold` / `overturn` (`appeal_id`, `reason_code`, `note`; overturn takes optional limit/conditions like approve) |
+| `POST /v1/cases/{case_id}/appeal` | `submitAppeal` | merchant session (claimed) | `{statement}` → 202 `AppealAccepted` |
+
+- `CaseView.appeal` (`AppealView`: status, outcome, due_at, statements_submitted/max, can_submit, template copy).
+- SSE types: `appeal.opened`, `appeal.statement_received`, `appeal.decided`. Analyst decisions reuse `case.decided`.
+- New ProblemCodes: `claim_required` (403), `review_item_not_open`, `review_assignment_conflict`,
+  `pinned_bundle_unavailable`, `four_eyes_conflict`, `appeal_not_available`, `appeal_closed`,
+  `appeal_statement_limit_reached` (409), `decision_outside_policy` (422).
+
+**CloudEvents** (`packages/contracts/events/`, all `data` objects use `additionalProperties: false` and hold
+ids/codes only; staff appear as `AnalystSubject`, which excludes `@`):
+`com.onboardkit.review.queued.v1` (worker), `review.assigned.v1` (api; `action` assigned/unassigned),
+`review.decided.v1` (api), `appeal.opened.v1` (worker), `case.appealed.v1` (api; merchant statement, no text),
+`appeal.decided.v1` (api). Analyst decisions also emit the existing `case.decided.v1` with
+`decided_by_kind: analyst`.
+
+**DB** (`schema.sql` "M2 review and appeals" section = `0002_review_appeals`). All tables are RLS-forced with
+`tenant_isolation`; all are append-only (trigger + SELECT/INSERT grant) except `review_queue` (SELECT/INSERT/UPDATE).
+`decisions` gains `UNIQUE (tenant_id, id)` for composite FKs.
+`policy_bundles` (pinned bundle canonical JSON; worker inserts at pin), `case_signals`, `appeals`,
+`appeal_statements`, `review_queue` (+ indexes: one open item per case; `(tenant_id, due_at, id)`,
+`(tenant_id, assignee_sub, due_at, id)`, `(tenant_id, industry_id, country, due_at)`, all `WHERE closed_at IS NULL`),
+`review_assignments`, `review_summaries`, `analyst_decisions` (stages `final`/`proposed`/`confirmed`/`rejected`).
+New id prefixes for `onboardkit_core.ids`: `rvw asg adc apl aps sig rsm`.
+
+**Packs** (`policy.schema.json` + `packs/policy.yaml`, `packs/regions/na.yaml`; `onboardkit_policy.packs` models
+mirror them; `decide()` is unchanged):
+- `check_types.refund_policy`: `executor: web_policy_scan`, `provider: fetcher`, `terms`, `min_term_hits`,
+  `candidate_paths`, `when_found: pass`, `when_missing: needs_document`, `when_unreachable: error`. A US tour
+  operator (travel_ticketing 30 + segment ≥ 5) lands in T2 and gets the global `tier2_conditions`
+  (`rolling_reserve` 10%/90 days, `payout_hold`) once the check passes (J4).
+- `web_category_match`: `enabled: false`, `min_distinct_keyword_hits: 2`,
+  `conflicting_industries: {food_beverage: [cbd_nutraceutical]}`. Executor contract for task 10: the worker sets
+  `CheckResult.category_match` (`match|no_match|conflict|not_evaluated`) on `web_presence`, and decide() treats
+  `match` as corroboration only when `enabled`. The same PR adds the loosening guardrail and the validator rule.
+- `review`: `reason_codes.{approve,decline,appeal_uphold,appeal_overturn}`, `four_eyes_decline_segments: []`
+  (P1), `max_appeal_statements: 3`.
+- Templates: `decision.declined_after_review`, `appeal.received`, `appeal.upheld`, `appeal.overturned` (new
+  outcome `appeal`).
+- `na`: CA `kyb_provider: persona` (unchanged), CA `beneficial_owners` label now names UBO / ISC (25%+ votes or
+  share value, or control in fact), `refund_policy` labels for US and CA. `business_number` already present.
+
+**Sync latency budget (warm, p95 target < 500 ms; estimates to check with k6).** No LLM or vendor call on any of
+these paths. The reviewer summary is written by the worker when the item opens.
+
+| Step | `listReviewQueue` | `getReviewCase` | `decideReviewCase` / `decideAppeal` |
+|---|---|---|---|
+| Ingress + JWT (cached JWKS) + role/tenant | 12–35 ms | 12–35 ms | 12–35 ms |
+| Idempotency row | n/a | n/a | 3–10 ms |
+| Reads | 1 indexed query, 5–15 ms | ~8 queries (audit capped at 100), 15–40 ms | case + item `FOR UPDATE`, 3–10 ms |
+| Pinned bundle (LRU by hash, else `policy_bundles`) + validate | n/a | 0–10 ms (approval options) | 0–10 ms + < 2 ms |
+| Writes (decision, analyst_decision, queue, audit, events) + DBOS `send` + commit/publish | n/a | audit `review.viewed` 5–10 ms | 20–45 ms |
+| **Expected p95** | **~20–50 ms** | **~35–95 ms** | **~40–110 ms** |
+
 ## Not in M2
 Policy studio and simulator (J6), activation agent (J7), funnel and experiments, tenant admin portal (M3);
 DSAR, retention, ADMT notices (M4, ADR-0014); KMS adapter and hosted deploy (decisions D9, D13).

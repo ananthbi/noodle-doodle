@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://onboardkit.example/schemas/events/appeal.opened.v1.schema.json",
+  "title": "com.onboardkit.appeal.opened.v1",
+  "description": "An automated (legal-prohibition) decline opened a human-reviewed appeal automatically (ADR-0001 D6).",
+  "allOf": [{ "$ref": "cloudevent-envelope.schema.json" }],
+  "properties": {
+    "type": { "const": "com.onboardkit.appeal.opened.v1" },
+    "source": { "const": "/onboardkit/worker" },
+    "dataschema": { "const": "https://onboardkit.example/schemas/events/appeal.opened.v1.schema.json#/$defs/data" },
+    "data": { "$ref": "#/$defs/data" }
+  },
+  "$defs": {
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["case_id", "appeal_id", "review_item_id", "appealed_decision_id", "sla_business_days", "due_at"],
+      "properties": {
+        "case_id": { "$ref": "common.schema.json#/$defs/CaseId" },
+        "appeal_id": { "$ref": "common.schema.json#/$defs/AppealId" },
+        "review_item_id": { "$ref": "common.schema.json#/$defs/ReviewItemId" },
+        "appealed_decision_id": { "$ref": "common.schema.json#/$defs/DecisionId" },
+        "sla_business_days": { "type": "integer", "minimum": 1, "maximum": 60 },
+        "due_at": { "$ref": "common.schema.json#/$defs/Timestamp" }
+      }
+    }
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://onboardkit.example/schemas/events/review.assigned.v1.schema.json",
+  "title": "com.onboardkit.review.assigned.v1",
+  "description": "A review item was assigned or unassigned. Staff appear only as opaque IdP subject ids.",
+  "allOf": [{ "$ref": "cloudevent-envelope.schema.json" }],
+  "properties": {
+    "type": { "const": "com.onboardkit.review.assigned.v1" },
+    "source": { "const": "/onboardkit/api" },
+    "dataschema": { "const": "https://onboardkit.example/schemas/events/review.assigned.v1.schema.json#/$defs/data" },
+    "data": { "$ref": "#/$defs/data" }
+  },
+  "$defs": {
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["case_id", "review_item_id", "action", "assignee_sub", "previous_assignee_sub", "actor_sub"],
+      "properties": {
+        "case_id": { "$ref": "common.schema.json#/$defs/CaseId" },
+        "review_item_id": { "$ref": "common.schema.json#/$defs/ReviewItemId" },
+        "action": { "type": "string", "enum": ["assigned", "unassigned"] },
+        "assignee_sub": {
+          "description": "New assignee; null after an unassign.",
+          "oneOf": [{ "$ref": "common.schema.json#/$defs/AnalystSubject" }, { "type": "null" }]
+        },
+        "previous_assignee_sub": {
+          "oneOf": [{ "$ref": "common.schema.json#/$defs/AnalystSubject" }, { "type": "null" }]
+        },
+        "actor_sub": { "$ref": "common.schema.json#/$defs/AnalystSubject" }
+      }
+    }
+  }
+}

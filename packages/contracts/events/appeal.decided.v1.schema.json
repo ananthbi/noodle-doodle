@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://onboardkit.example/schemas/events/appeal.decided.v1.schema.json",
+  "title": "com.onboardkit.appeal.decided.v1",
+  "description": "An analyst decided an appeal against the pinned bundle. Both outcomes write a new analyst decision superseding the automated decline (emitted with case.decided.v1). The analyst note never appears here.",
+  "allOf": [{ "$ref": "cloudevent-envelope.schema.json" }],
+  "properties": {
+    "type": { "const": "com.onboardkit.appeal.decided.v1" },
+    "source": { "const": "/onboardkit/api" },
+    "dataschema": { "const": "https://onboardkit.example/schemas/events/appeal.decided.v1.schema.json#/$defs/data" },
+    "data": { "$ref": "#/$defs/data" }
+  },
+  "$defs": {
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "case_id",
+        "appeal_id",
+        "review_item_id",
+        "analyst_decision_id",
+        "decision_id",
+        "superseded_decision_id",
+        "outcome",
+        "reason_code",
+        "analyst_sub",
+        "bundle_hash",
+        "bundle_version",
+        "within_sla"
+      ],
+      "properties": {
+        "case_id": { "$ref": "common.schema.json#/$defs/CaseId" },
+        "appeal_id": { "$ref": "common.schema.json#/$defs/AppealId" },
+        "review_item_id": { "$ref": "common.schema.json#/$defs/ReviewItemId" },
+        "analyst_decision_id": { "$ref": "common.schema.json#/$defs/AnalystDecisionId" },
+        "decision_id": { "$ref": "common.schema.json#/$defs/DecisionId" },
+        "superseded_decision_id": { "$ref": "common.schema.json#/$defs/DecisionId" },
+        "outcome": { "type": "string", "enum": ["upheld", "overturned"] },
+        "reason_code": { "$ref": "common.schema.json#/$defs/Code" },
+        "analyst_sub": { "$ref": "common.schema.json#/$defs/AnalystSubject" },
+        "bundle_hash": { "$ref": "common.schema.json#/$defs/BundleHash" },
+        "bundle_version": { "$ref": "common.schema.json#/$defs/BundleVersion" },
+        "within_sla": { "type": "boolean" }
+      }
+    }
+  }
+}

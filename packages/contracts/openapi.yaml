@@ -2,8 +2,8 @@ openapi: 3.1.0
 jsonSchemaDialect: https://spec.openapis.org/oas/3.1/dialect/base
 info:
   title: OnboardKit API
-  version: 0.1.0
-  summary: Merchant onboarding API (milestones M0-M1).
+  version: 0.2.0
+  summary: Merchant onboarding API (milestones M0-M2).
   description: |
     Public HTTP API served by `services/api` on port 8000. Spec-first: the implementation, the web client types
     (openapi-typescript) and the Schemathesis contract run are all generated from or checked against this file.
@@ -26,6 +26,13 @@ info:
     - Chat turns are asynchronous (ADR-0011): commands return `202` with an `event_cursor` in well under 300 ms,
       and results arrive on the case's SSE stream.
     - Merchant-facing views never expose risk scores, reason codes or vendor payloads.
+    - **Human decisions (M2, ADR-0001):** analysts decide T3 cases and appeals through `/v1/review/**`. Every
+      analyst decision is validated against the case's **pinned** policy bundle (ADR-0002): approvals are always
+      `T2_CONDITIONAL`, with a limit no higher than the pinned T2 limit and the pinned post-review conditions.
+      No LLM output reaches a decision: the reviewer summary is advisory, read-only and never an input.
+    - **Untrusted text in reviewer views:** fields typed `UntrustedExcerpt` or described as untrusted (website
+      excerpts, merchant appeal statements, profile description) are attacker-controllable. Clients render them
+      as inert plain text (no HTML, Markdown or links made clickable) inside a visibly fenced block.
   contact:
     name: OnboardKit platform team
 servers:
@@ -36,6 +43,10 @@ tags:
     description: Anonymous merchant sessions.
   - name: cases
     description: Merchant onboarding case commands and views.
+  - name: appeals
+    description: Merchant appeals of automated declines (ADR-0001 D6).
+  - name: review
+    description: Analyst review queue, evidence packs and human decisions (M2, FR-4.x).
   - name: events
     description: Server-sent case event stream.
   - name: webhooks
@@ -277,6 +288,68 @@ paths:
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
 
+  /v1/cases/{case_id}/appeal:
+    post:
+      operationId: submitAppeal
+      tags: [appeals]
+      summary: Add the merchant's details to the appeal of an automated decline.
+      description: |
+        An automated decline (legal prohibition, ADR-0001 D6) opens a human-reviewed appeal automatically; the
+        merchant view shows it as `CaseView.appeal`. This endpoint adds the merchant's statement to that open
+        appeal (up to `AppealView.max_statements`, pinned pack `review.max_appeal_statements`). It never changes the
+        decision by itself: an analyst decides the appeal (`decideAppeal`).
+
+        Allowed only while the case has an open appeal; otherwise 409 `appeal_not_available` (no appeal on this
+        case, e.g. an analyst decline) or `appeal_closed` (already decided), and 409
+        `appeal_statement_limit_reached` once the cap is reached. The session must be claimed (ADR-0010 N2,
+        a statement may contain personal data): an unclaimed session gets 403 `claim_required`.
+
+        The statement is merchant free text: stored in `appeal_statements` only, never logged, never placed in
+        events or workflow inputs, shown to analysts as untrusted text and sent to an LLM only fenced.
+      security:
+        - sessionBearer: []
+      parameters:
+        - $ref: '#/components/parameters/CaseId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmitAppealRequest'
+      responses:
+        '202':
+          description: Statement recorded; the appeal stays with an analyst. Updates arrive on the case event stream.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppealAccepted'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
   /v1/cases/{case_id}/events:
     get:
       operationId: streamCaseEvents
@@ -333,6 +406,465 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
+
+  /v1/review/cases:
+    get:
+      operationId: listReviewQueue
+      tags: [review]
+      summary: List open review items (T3 cases and appeals) with SLA age.
+      description: |
+        The tenant's open human work items (`review_queue` rows with `closed_at IS NULL`): T3 cases
+        (`kind=review`) and appeals of automated declines (`kind=appeal`). Tenant comes from the token. Ordered by
+        `due_at` ascending (most urgent first) unless `sort=opened_at`; keyset cursor pagination.
+
+        Filters combine with AND. `assignee`: `me`, `unassigned`, `any` (default) or an analyst subject id
+        (`senior_analyst` only; an `analyst` asking for someone else's items gets 403 `forbidden`).
+        Age filters are on `opened_at` (time in queue), in whole hours.
+
+        Visibility (ADR-0010): analysts see queued (open) items only. Queue rows carry codes and categorical
+        facts only: no business name, description, website text or vendor payloads.
+      security:
+        - staffBearer: [analyst]
+        - staffBearer: [senior_analyst]
+      parameters:
+        - name: kind
+          in: query
+          required: false
+          description: Work item kind.
+          schema:
+            $ref: '#/components/schemas/ReviewKind'
+        - name: industry
+          in: query
+          required: false
+          description: Confirmed industry pack id.
+          schema:
+            type: string
+            pattern: '^[a-z_][a-z0-9_]{1,63}$'
+        - name: region
+          in: query
+          required: false
+          description: Region pack id (M2 has only `na`).
+          schema:
+            type: string
+            pattern: '^[a-z]{2}$'
+        - name: country
+          in: query
+          required: false
+          description: ISO 3166-1 alpha-2 country.
+          schema:
+            $ref: '#/components/schemas/CountryCode'
+        - name: segment
+          in: query
+          required: false
+          description: Merchant segment.
+          schema:
+            $ref: '#/components/schemas/Segment'
+        - name: assignee
+          in: query
+          required: false
+          description: '`me`, `unassigned`, `any` (default), or an analyst subject id (senior_analyst only).'
+          schema:
+            type: string
+            pattern: '^(me|unassigned|any|[A-Za-z0-9|._:-]{1,255})$'
+            default: any
+        - name: sla_state
+          in: query
+          required: false
+          description: SLA state filter.
+          schema:
+            $ref: '#/components/schemas/SlaState'
+        - name: min_age_hours
+          in: query
+          required: false
+          description: Only items in the queue for at least this many hours.
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 8760
+        - name: max_age_hours
+          in: query
+          required: false
+          description: Only items in the queue for at most this many hours.
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 8760
+        - name: sort
+          in: query
+          required: false
+          description: '`due_at` (default, most urgent first) or `opened_at` (oldest first).'
+          schema:
+            type: string
+            enum: [due_at, opened_at]
+            default: due_at
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/PageCursor'
+      responses:
+        '200':
+          description: A page of open review items.
+          headers:
+            Cache-Control:
+              description: Always `no-store`.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewQueuePage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /v1/review/cases/{case_id}:
+    get:
+      operationId: getReviewCase
+      tags: [review]
+      summary: Get the evidence pack for a case under review.
+      description: |
+        Everything an analyst needs to decide (FR-4.2): profile, checks with vendor references, signals with their
+        source (injection signals include the fenced untrusted excerpt and its URL, J3), the risk breakdown of the
+        latest policy-engine decision, the pinned policy bundle, the decision history, the approval options derived
+        from the pinned bundle, the appeal (if any), an audit trail summary and, when available, the advisory
+        reviewer summary with citations (P1).
+
+        Visibility (ADR-0010): `analyst` may read cases with an open review item, and closed items they decided;
+        `senior_analyst` may read any case that has a review item. Anything else returns 404 (no existence oracle).
+        Personal data stays masked: the pack holds business facts, vendor references and tokens' existence only,
+        never revealed vault values (a purpose-bound reveal is a separate, audited flow, not in M2).
+        Reading the pack writes an audit entry (`review.viewed`).
+
+        Synchronous and read-only: no LLM or vendor call on this path. The reviewer summary is generated
+        asynchronously by the worker when the item opens.
+      security:
+        - staffBearer: [analyst]
+        - staffBearer: [senior_analyst]
+      parameters:
+        - $ref: '#/components/parameters/CaseId'
+      responses:
+        '200':
+          description: The evidence pack.
+          headers:
+            Cache-Control:
+              description: Always `no-store`.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewCaseEvidence'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /v1/review/cases/{case_id}/assign:
+    post:
+      operationId: assignReviewCase
+      tags: [review]
+      summary: Assign the open review item to an analyst.
+      description: |
+        `assignee: "me"` claims an unassigned item (any analyst role). Assigning to another analyst, or taking over
+        an item someone else holds, needs `senior_analyst`. `review_item_id` must be the case's open item, otherwise
+        409 `review_item_not_open`. If `expected_assignee` is present and does not match the current assignee
+        (null = unassigned), 409 `review_assignment_conflict` (optimistic concurrency; two analysts cannot both
+        claim the same item). Appends a `review_assignments` row, updates the queue row, writes audit
+        `review.assigned` and emits `com.onboardkit.review.assigned.v1`.
+      security:
+        - staffBearer: [analyst]
+        - staffBearer: [senior_analyst]
+      parameters:
+        - $ref: '#/components/parameters/CaseId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssignReviewRequest'
+      responses:
+        '200':
+          description: The item's assignment after the change.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewAssignment'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /v1/review/cases/{case_id}/unassign:
+    post:
+      operationId: unassignReviewCase
+      tags: [review]
+      summary: Return the open review item to the queue.
+      description: |
+        The current assignee may unassign themselves; unassigning someone else needs `senior_analyst`. Same
+        `review_item_id` / `expected_assignee` rules as `assignReviewCase`. Unassigning an unassigned item is a
+        no-op that returns the current state.
+      security:
+        - staffBearer: [analyst]
+        - staffBearer: [senior_analyst]
+      parameters:
+        - $ref: '#/components/parameters/CaseId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UnassignReviewRequest'
+      responses:
+        '200':
+          description: The item's assignment after the change.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewAssignment'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /v1/review/cases/{case_id}/decision:
+    post:
+      operationId: decideReviewCase
+      tags: [review]
+      summary: Approve (T2) or decline a T3 case.
+      description: |
+        Human decision on an open `kind=review` item (FR-4.3, ADR-0001). The caller must be the item's current
+        assignee (otherwise 409 `review_assignment_conflict`). Validated against the case's **pinned** bundle
+        (ADR-0002), loaded from `policy_bundles` by `cases.bundle_hash`; if it cannot be loaded the request fails
+        closed with 409 `pinned_bundle_unavailable` and nothing is written.
+
+        - `approve`: tier is always `T2_CONDITIONAL`. `monthly_limit` defaults to, and may not exceed, the pinned
+          T2 limit for the case (tighten-only); the pinned `post_review_conditions` always apply and
+          `additional_condition_codes` may add codes from the pinned `tier2_conditions`. `reason_code` must be in
+          the pinned `review.reason_codes.approve`. Anything outside these bounds is 422 `decision_outside_policy`.
+        - `decline`: `reason_code` from `review.reason_codes.decline` and a mandatory `note`. When the pinned
+          `review.four_eyes_decline_segments` contains the case's segment (P1, e.g. enterprise), the decline is
+          recorded as a proposal and the response is `202` with `status: awaiting_second_approval`; a different
+          `senior_analyst` completes it with `confirmReviewDecision`.
+
+        On a final decision the api writes, in one transaction: a `decisions` row (`decided_by_kind = analyst`,
+        `decided_by` = the analyst subject, the pinned bundle hash/version, inputs = the engine decision's inputs
+        plus the analyst's choice), an `analyst_decisions` row, closes the queue item, appends audit
+        `review.decided` and case events, then signals the case workflow (`review.decided`), which resumes
+        (approve -> payment link; decline -> declined). The merchant sees template copy only
+        (`decision.t2_conditional` with conditions, or `decision.declined_after_review`).
+      security:
+        - staffBearer: [analyst]
+        - staffBearer: [senior_analyst]
+      parameters:
+        - $ref: '#/components/parameters/CaseId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReviewDecisionRequest'
+      responses:
+        '200':
+          description: Decided.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewDecisionResult'
+        '202':
+          description: Decline recorded as a four-eyes proposal (P1); awaiting a second analyst.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewDecisionResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /v1/review/cases/{case_id}/decision/confirm:
+    post:
+      operationId: confirmReviewDecision
+      tags: [review]
+      summary: Second analyst confirms or rejects a four-eyes decline proposal (P1).
+      description: |
+        P1 (FR-4.3). `senior_analyst` only, and never the analyst who made the proposal (409
+        `four_eyes_conflict`). `confirm: true` writes the final decline exactly as `decideReviewCase` would;
+        `confirm: false` rejects the proposal and the item stays open with its assignee. Either way an
+        `analyst_decisions` row records the second analyst.
+      security:
+        - staffBearer: [senior_analyst]
+      parameters:
+        - $ref: '#/components/parameters/CaseId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfirmReviewDecisionRequest'
+      responses:
+        '200':
+          description: The proposal was confirmed (decided) or rejected (item still open).
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewDecisionResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /v1/review/cases/{case_id}/appeal/decision:
+    post:
+      operationId: decideAppeal
+      tags: [review, appeals]
+      summary: Decide an appeal of an automated decline (uphold or overturn).
+      description: |
+        Human decision on an open `kind=appeal` item (ADR-0001 D6). `senior_analyst` only, and the caller must be
+        the item's assignee. Validated against the pinned bundle like `decideReviewCase`.
+
+        - `uphold`: writes a `decisions` row with tier `DECLINE`, `decided_by_kind = analyst`, superseding the
+          automated decline, so the adverse outcome is owned by a person. Reason code from
+          `review.reason_codes.appeal_uphold`; `note` required. Merchant copy: `appeal.upheld`.
+        - `overturn`: writes a `T2_CONDITIONAL` decision superseding the decline, with the same limit and
+          condition rules as an approval. Reason code from `review.reason_codes.appeal_overturn`. The workflow
+          resumes to the payment link. Merchant copy: `appeal.overturned`.
+
+        Emits `com.onboardkit.appeal.decided.v1` (and `case.decided.v1`); audit `appeal.decided`.
+      security:
+        - staffBearer: [senior_analyst]
+      parameters:
+        - $ref: '#/components/parameters/CaseId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AppealDecisionRequest'
+      responses:
+        '200':
+          description: Appeal decided.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppealDecisionResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
 
   /v1/webhooks/{vendor}:
     post:
@@ -521,8 +1053,16 @@ components:
       scheme: bearer
       bearerFormat: JWT
       description: |
-        Staff OIDC access token from `OIDC_ISSUER` with audience `OIDC_AUDIENCE`. Must carry role
-        `platform_admin` for `/v1/admin/**`. Tenant-scoped staff roles arrive in later milestones.
+        Staff OIDC access token from `OIDC_ISSUER` with audience `OIDC_AUDIENCE` (ADR-0010). Must carry role
+        `platform_admin` for `/v1/admin/**`.
+
+        Tenant-scoped staff roles (M2): the IdP organization maps 1:1 to a tenant; the api resolves the tenant
+        server-side from the verified organization claim (never from a client header, path or body) and sets the
+        RLS context from it. Roles come from the token's roles claim and are scoped to that tenant. Role names used
+        here: `analyst`, `senior_analyst` (`senior_analyst` includes every `analyst` permission). Per OpenAPI 3.1,
+        the array on an operation's security requirement lists the required role; alternative requirements are ORed.
+        The analyst identity recorded in decisions, assignments and audit is the token `sub` (an opaque IdP
+        subject id, never an email address). Staff MFA is enforced at the IdP.
 
   headers:
     IdempotentReplayed:
@@ -609,7 +1149,9 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
     Forbidden:
-      description: Authenticated but not allowed (role or tenant).
+      description: |
+        Authenticated but not allowed: missing role or tenant (`forbidden`), or an unclaimed merchant session for an
+        action that needs a claimed one (`claim_required`).
       content:
         application/problem+json:
           schema:
@@ -624,7 +1166,9 @@ components:
       description: |
         State conflict (`case_state_conflict`, `profile_revision_conflict`, `tenant_slug_taken`), a concurrent
         request with the same Idempotency-Key (`idempotency_request_in_progress`), or a session replay after the
-        token was already released (`session_already_issued`).
+        token was already released (`session_already_issued`). Review and appeal conflicts (M2):
+        `review_item_not_open`, `review_assignment_conflict`, `pinned_bundle_unavailable`, `four_eyes_conflict`,
+        `appeal_not_available`, `appeal_closed`, `appeal_statement_limit_reached`.
       content:
         application/problem+json:
           schema:
@@ -642,7 +1186,7 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
     UnprocessableContent:
-      description: Body failed validation (`validation_failed`, with `errors`) or the Idempotency-Key was reused with a different body (`idempotency_key_reused`).
+      description: Body failed validation (`validation_failed`, with `errors`), an analyst decision is outside what the pinned policy allows (`decision_outside_policy`, with `errors`), or the Idempotency-Key was reused with a different body (`idempotency_key_reused`).
       content:
         application/problem+json:
           schema:
@@ -768,6 +1312,85 @@ components:
       description: Vendors that may call the webhook endpoint.
       type: string
       enum: [paypal, persona, middesk]
+    DecisionId:
+      description: Decision id (`decisions` row).
+      type: string
+      pattern: '^dec_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+    ReviewItemId:
+      description: Review queue item id (`review_queue` row).
+      type: string
+      pattern: '^rvw_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+    AnalystDecisionId:
+      description: Analyst decision record id (`analyst_decisions` row; also a four-eyes proposal id).
+      type: string
+      pattern: '^adc_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+    AppealId:
+      description: Appeal id.
+      type: string
+      pattern: '^apl_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+    AppealStatementId:
+      description: Appeal statement id.
+      type: string
+      pattern: '^aps_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+    SignalId:
+      description: Persisted signal id (`case_signals` row).
+      type: string
+      pattern: '^sig_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+    ReviewSummaryId:
+      description: Reviewer summary id.
+      type: string
+      pattern: '^rsm_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+    AnalystSubject:
+      description: |
+        An analyst's IdP subject id (token `sub`). Opaque and pseudonymous; the pattern excludes `@` so an email
+        address can never be used as an identity here.
+      type: string
+      pattern: '^[A-Za-z0-9|._:-]{1,255}$'
+      examples:
+        - idp|analyst-0001
+    Code:
+      description: Stable snake_case machine code (reason, condition or signal code).
+      type: string
+      pattern: '^[a-z][a-z0-9_]{1,63}$'
+    TemplateId:
+      description: Pack decision template id.
+      type: string
+      pattern: '^[a-z][a-z0-9_.]{1,63}$'
+    BundleHash:
+      description: sha256 (hex) of the canonical composed policy bundle.
+      type: string
+      pattern: '^[0-9a-f]{64}$'
+    BundleVersion:
+      description: Policy bundle version (`<semver>+<hash[:12]>`).
+      type: string
+      pattern: '^[0-9]+\.[0-9]+\.[0-9]+\+[0-9a-f]{12}$'
+    ReviewKind:
+      description: Human work item kind. `review` = a T3 case; `appeal` = an appeal of an automated decline.
+      type: string
+      enum: [review, appeal]
+    SlaState:
+      description: |
+        `breached` = past `due_at`; `due_soon` = due within the next 4 hours; `ok` = otherwise. Derived at read
+        time from `due_at` (review SLA from the pinned `review_sla_hours`, appeal SLA from the pinned
+        `appeal_sla_business_days`).
+      type: string
+      enum: [ok, due_soon, breached]
+    EvidenceRef:
+      description: |
+        Citation target inside an evidence pack: `<kind>:<id>`, e.g. `check:sanctions`, `signal:sig_...`,
+        `risk:industry:travel_ticketing`, `decision:dec_...`, `profile:industry_id`, `audit:42`,
+        `appeal:aps_...`, `policy:bundle`. Every `evidence_ref` in a pack is unique; reviewer-summary citations
+        must resolve to one of them.
+      type: string
+      pattern: '^(profile|check|signal|risk|decision|audit|appeal|policy):[A-Za-z0-9_.:-]{1,128}$'
+    AnalystReasonCode:
+      description: Analyst reason code; must be in the pinned pack's `review.reason_codes` list for the outcome.
+      type: string
+      pattern: '^[a-z][a-z0-9_]{1,63}$'
+    SummaryAgreement:
+      description: P1 (FR-4.4). Whether the analyst's outcome agrees with the advisory summary; logged for automation-bias monitoring, never an input to the decision.
+      type: string
+      enum: [agree, disagree, not_used]
 
     # ------------------------------------------------------------ problem details
     Problem:
@@ -831,6 +1454,15 @@ components:
         - webhook_vendor_unknown
         - dependency_unavailable
         - internal_error
+        - claim_required
+        - review_item_not_open
+        - review_assignment_conflict
+        - decision_outside_policy
+        - pinned_bundle_unavailable
+        - four_eyes_conflict
+        - appeal_not_available
+        - appeal_closed
+        - appeal_statement_limit_reached
     FieldError:
       description: One validation error, located by RFC 6901 JSON Pointer into the request body.
       type: object
@@ -1126,6 +1758,69 @@ components:
           oneOf:
             - $ref: '#/components/schemas/Timestamp'
             - type: 'null'
+    AppealView:
+      description: |
+        Merchant-facing appeal status. Copy comes from pack templates only (`decision.declined_legal` while open
+        with no statement, `appeal.received` after a statement, `appeal.upheld` / `appeal.overturned` when
+        decided). No reason codes, scores or analyst identity.
+      type: object
+      additionalProperties: false
+      required: [id, status, opened_at, due_at, statements_submitted, max_statements, can_submit, template_id, message]
+      properties:
+        id:
+          $ref: '#/components/schemas/AppealId'
+        status:
+          type: string
+          enum: [open, decided]
+        outcome:
+          description: Set when `status` is `decided`.
+          type: [string, 'null']
+          enum: [upheld, overturned, null]
+        opened_at:
+          $ref: '#/components/schemas/Timestamp'
+        due_at:
+          description: When a human decision is due (pinned `appeal_sla_business_days`, business days).
+          $ref: '#/components/schemas/Timestamp'
+        statements_submitted:
+          type: integer
+          minimum: 0
+        max_statements:
+          type: integer
+          minimum: 1
+        can_submit:
+          description: True while the appeal is open and below `max_statements` (and the session is claimed).
+          type: boolean
+        decided_at:
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+        template_id:
+          $ref: '#/components/schemas/TemplateId'
+        message:
+          type: string
+          maxLength: 2000
+    SubmitAppealRequest:
+      description: The merchant's details for the appeal. Free text; may contain personal data.
+      type: object
+      additionalProperties: false
+      required: [statement]
+      properties:
+        statement:
+          type: string
+          minLength: 1
+          maxLength: 4000
+          examples:
+            - We are a different company from the listed entity; our registration number is on our website.
+    AppealAccepted:
+      description: The statement was recorded.
+      type: object
+      additionalProperties: false
+      required: [appeal, event_cursor]
+      properties:
+        appeal:
+          $ref: '#/components/schemas/AppealView'
+        event_cursor:
+          $ref: '#/components/schemas/EventCursor'
     CaseView:
       description: Merchant-facing projection of a case.
       type: object
@@ -1174,6 +1869,11 @@ components:
         payment:
           oneOf:
             - $ref: '#/components/schemas/PaymentView'
+            - type: 'null'
+        appeal:
+          description: The appeal of an automated decline, when one exists (M2). Absent or null otherwise.
+          oneOf:
+            - $ref: '#/components/schemas/AppealView'
             - type: 'null'
         live_at:
           oneOf:
@@ -1435,6 +2135,71 @@ components:
                 message:
                   type: string
                   maxLength: 2000
+    AppealOpenedStreamEvent:
+      description: An automated decline opened a human-reviewed appeal; re-read the case for `appeal`.
+      allOf:
+        - $ref: '#/components/schemas/StreamEventBase'
+        - type: object
+          properties:
+            type:
+              const: appeal.opened
+            data:
+              type: object
+              additionalProperties: false
+              required: [appeal_id, due_at]
+              properties:
+                appeal_id:
+                  $ref: '#/components/schemas/AppealId'
+                due_at:
+                  $ref: '#/components/schemas/Timestamp'
+    AppealStatementReceivedStreamEvent:
+      description: The merchant's appeal statement was recorded. The statement text is never on the stream.
+      allOf:
+        - $ref: '#/components/schemas/StreamEventBase'
+        - type: object
+          properties:
+            type:
+              const: appeal.statement_received
+            data:
+              type: object
+              additionalProperties: false
+              required: [appeal_id, statements_submitted, template_id, message]
+              properties:
+                appeal_id:
+                  $ref: '#/components/schemas/AppealId'
+                statements_submitted:
+                  type: integer
+                  minimum: 1
+                template_id:
+                  type: string
+                  maxLength: 64
+                message:
+                  type: string
+                  maxLength: 2000
+    AppealDecidedStreamEvent:
+      description: An analyst decided the appeal. Copy is template-rendered; an overturn is followed by `case.decided`.
+      allOf:
+        - $ref: '#/components/schemas/StreamEventBase'
+        - type: object
+          properties:
+            type:
+              const: appeal.decided
+            data:
+              type: object
+              additionalProperties: false
+              required: [appeal_id, outcome, template_id, message]
+              properties:
+                appeal_id:
+                  $ref: '#/components/schemas/AppealId'
+                outcome:
+                  type: string
+                  enum: [upheld, overturned]
+                template_id:
+                  type: string
+                  maxLength: 64
+                message:
+                  type: string
+                  maxLength: 2000
     StreamResyncEvent:
       description: The resume cursor could not be replayed; re-read the case and continue from `id`.
       allOf:
@@ -1467,6 +2232,9 @@ components:
         - $ref: '#/components/schemas/PaymentCompletedStreamEvent'
         - $ref: '#/components/schemas/CaseLiveStreamEvent'
         - $ref: '#/components/schemas/CaseWaitlistedStreamEvent'
+        - $ref: '#/components/schemas/AppealOpenedStreamEvent'
+        - $ref: '#/components/schemas/AppealStatementReceivedStreamEvent'
+        - $ref: '#/components/schemas/AppealDecidedStreamEvent'
         - $ref: '#/components/schemas/StreamResyncEvent'
       discriminator:
         propertyName: type
@@ -1484,7 +2252,833 @@ components:
           payment.completed: '#/components/schemas/PaymentCompletedStreamEvent'
           case.live: '#/components/schemas/CaseLiveStreamEvent'
           case.waitlisted: '#/components/schemas/CaseWaitlistedStreamEvent'
+          appeal.opened: '#/components/schemas/AppealOpenedStreamEvent'
+          appeal.statement_received: '#/components/schemas/AppealStatementReceivedStreamEvent'
+          appeal.decided: '#/components/schemas/AppealDecidedStreamEvent'
           stream.resync: '#/components/schemas/StreamResyncEvent'
+
+    # ------------------------------------------------------------ review (M2)
+    ReviewQueueItem:
+      description: One open human work item. Codes and categorical facts only (no business name or free text).
+      type: object
+      additionalProperties: false
+      required: [review_item_id, case_id, kind, opened_at, due_at, age_seconds, sla_state, assignee, assigned_to_me, industry_id, region_id, country, segment, tier, reason_codes, has_injection_signal]
+      properties:
+        review_item_id:
+          $ref: '#/components/schemas/ReviewItemId'
+        case_id:
+          $ref: '#/components/schemas/CaseId'
+        kind:
+          $ref: '#/components/schemas/ReviewKind'
+        appeal_id:
+          oneOf:
+            - $ref: '#/components/schemas/AppealId'
+            - type: 'null'
+        opened_at:
+          $ref: '#/components/schemas/Timestamp'
+        due_at:
+          $ref: '#/components/schemas/Timestamp'
+        age_seconds:
+          description: Seconds since `opened_at` at read time (SLA age).
+          type: integer
+          minimum: 0
+        sla_state:
+          $ref: '#/components/schemas/SlaState'
+        assignee:
+          oneOf:
+            - $ref: '#/components/schemas/AnalystSubject'
+            - type: 'null'
+        assigned_to_me:
+          type: boolean
+        assigned_at:
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+        industry_id:
+          type: string
+          pattern: '^[a-z_][a-z0-9_]{1,63}$'
+        region_id:
+          type: string
+          pattern: '^[a-z]{2}$'
+        country:
+          $ref: '#/components/schemas/CountryCode'
+        segment:
+          $ref: '#/components/schemas/Segment'
+        tier:
+          description: Tier of the decision that opened the item (`T3_REVIEW` for reviews, `DECLINE` for appeals).
+          $ref: '#/components/schemas/Tier'
+        reason_codes:
+          type: array
+          maxItems: 50
+          items:
+            type: string
+            maxLength: 128
+        has_injection_signal:
+          description: True when the case has a `prompt_injection_suspected` signal (queue chip, J3).
+          type: boolean
+    ReviewQueuePage:
+      description: A cursor page of open review items.
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/ReviewQueueItem'
+        next_cursor:
+          type: [string, 'null']
+          maxLength: 512
+    UntrustedExcerpt:
+      description: |
+        Attacker-controllable text captured as evidence (e.g. the injected text on a merchant website, J3). Render
+        as inert plain text in a visibly fenced block labelled with its source; never as HTML or Markdown, never
+        auto-linked, never passed to an LLM except inside delimiters (ADR-0015). Capped at capture time.
+      type: object
+      additionalProperties: false
+      required: [trust, text, truncated]
+      properties:
+        trust:
+          const: untrusted
+        text:
+          type: string
+          maxLength: 1000
+        truncated:
+          type: boolean
+        content_sha256:
+          description: sha256 of the full fetched document the excerpt came from.
+          type: [string, 'null']
+          pattern: '^[0-9a-f]{64}$'
+    ReviewCaseHeader:
+      type: object
+      additionalProperties: false
+      required: [id, status, created_at, updated_at, claimed]
+      properties:
+        id:
+          $ref: '#/components/schemas/CaseId'
+        status:
+          $ref: '#/components/schemas/CaseStatus'
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+        updated_at:
+          $ref: '#/components/schemas/Timestamp'
+        claimed:
+          type: boolean
+        profile_confirmed_at:
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+    ReviewProfile:
+      description: The merchant-confirmed business profile. `description` is merchant free text (render as plain text).
+      type: object
+      additionalProperties: false
+      required: [evidence_ref, channels, industry_confidence, industry_merchant_chosen]
+      properties:
+        evidence_ref:
+          $ref: '#/components/schemas/EvidenceRef'
+        business_name:
+          type: [string, 'null']
+          maxLength: 200
+        description:
+          type: [string, 'null']
+          maxLength: 2000
+        industry_id:
+          type: [string, 'null']
+          pattern: '^[a-z_][a-z0-9_]{1,63}$'
+        industry_confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+        industry_merchant_chosen:
+          description: True when the merchant picked the industry themselves (confidence 1.0, ADR-0001 corroboration).
+          type: boolean
+        segment:
+          oneOf:
+            - $ref: '#/components/schemas/Segment'
+            - type: 'null'
+        country:
+          oneOf:
+            - $ref: '#/components/schemas/CountryCode'
+            - type: 'null'
+        channels:
+          type: array
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/Channel'
+        web_url:
+          type: [string, 'null']
+          format: uri
+          maxLength: 2048
+        expected_monthly_volume:
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - type: 'null'
+        confirmed_revision:
+          type: [integer, 'null']
+          minimum: 1
+    ReviewCheck:
+      description: One check with its vendor reference (FR-4.2). Never a vendor payload.
+      type: object
+      additionalProperties: false
+      required: [evidence_ref, check, status, attempt, started_at]
+      properties:
+        evidence_ref:
+          $ref: '#/components/schemas/EvidenceRef'
+        check:
+          $ref: '#/components/schemas/CheckName'
+        status:
+          $ref: '#/components/schemas/CheckStatus'
+        provider:
+          type: [string, 'null']
+          enum: [persona, opensanctions, middesk, paypal, fetcher, mock, null]
+        vendor_mode:
+          type: [string, 'null']
+          enum: [mock, sandbox, live, null]
+        vendor_ref:
+          description: Vendor object id (e.g. Persona inquiry id) for lookup in the vendor console.
+          type: [string, 'null']
+          pattern: '^[A-Za-z0-9_.:-]{1,128}$'
+        match_score:
+          type: [number, 'null']
+          minimum: 0
+          maximum: 1
+        secondary_attribute_match:
+          type: [boolean, 'null']
+        reason_code:
+          type: [string, 'null']
+          maxLength: 64
+        error_code:
+          type: [string, 'null']
+          maxLength: 64
+        category_match:
+          description: Web-presence category match (planned corroboration form, B10). Only on `web_presence`.
+          type: [string, 'null']
+          enum: [match, no_match, conflict, not_evaluated, null]
+        attempt:
+          type: integer
+          minimum: 1
+        started_at:
+          $ref: '#/components/schemas/Timestamp'
+        completed_at:
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+    ReviewSignal:
+      description: |
+        A risk signal with its source. Signals only escalate (ADR-0001); an injection signal alone is never a
+        reason to decline. Website injections carry the source URL and a fenced excerpt (J3); a chat-message source
+        references the message id only.
+      type: object
+      additionalProperties: false
+      required: [id, evidence_ref, code, source_kind, detector, detected_at]
+      properties:
+        id:
+          $ref: '#/components/schemas/SignalId'
+        evidence_ref:
+          $ref: '#/components/schemas/EvidenceRef'
+        code:
+          $ref: '#/components/schemas/Code'
+        source_kind:
+          type: string
+          enum: [website, merchant_message, check, policy, system]
+        source_ref:
+          type: [string, 'null']
+          pattern: '^[A-Za-z0-9_.:-]{1,128}$'
+        source_url:
+          description: The fetched URL the excerpt came from (`website` only). Display as text, not a live link.
+          type: [string, 'null']
+          maxLength: 2048
+        untrusted_excerpt:
+          oneOf:
+            - $ref: '#/components/schemas/UntrustedExcerpt'
+            - type: 'null'
+        detector:
+          type: string
+          maxLength: 64
+        detected_at:
+          $ref: '#/components/schemas/Timestamp'
+    RiskItem:
+      type: object
+      additionalProperties: false
+      required: [code, points]
+      properties:
+        code:
+          type: string
+          maxLength: 128
+        points:
+          type: integer
+    RiskBreakdown:
+      description: Score, tier and reasons of the latest policy-engine decision.
+      type: object
+      additionalProperties: false
+      required: [evidence_ref, risk_score, tier, items, reason_codes, thresholds]
+      properties:
+        evidence_ref:
+          $ref: '#/components/schemas/EvidenceRef'
+        risk_score:
+          type: integer
+          minimum: 0
+        tier:
+          $ref: '#/components/schemas/Tier'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/RiskItem'
+        reason_codes:
+          type: array
+          items:
+            type: string
+            maxLength: 128
+        thresholds:
+          type: object
+          additionalProperties: false
+          required: [auto_approve_max, conditional_max]
+          properties:
+            auto_approve_max:
+              type: integer
+            conditional_max:
+              type: integer
+    PinnedPolicy:
+      description: The bundle pinned at confirmation; every decision on the case uses it (ADR-0002).
+      type: object
+      additionalProperties: false
+      required: [evidence_ref, bundle_hash, bundle_version, required_checks, review_sla_hours, appeal_sla_business_days]
+      properties:
+        evidence_ref:
+          $ref: '#/components/schemas/EvidenceRef'
+        bundle_hash:
+          $ref: '#/components/schemas/BundleHash'
+        bundle_version:
+          $ref: '#/components/schemas/BundleVersion'
+        pinned_at:
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+        required_checks:
+          type: array
+          items:
+            $ref: '#/components/schemas/CheckName'
+        review_sla_hours:
+          type: integer
+          minimum: 1
+        appeal_sla_business_days:
+          type: integer
+          minimum: 1
+    DecisionRecord:
+      description: One `decisions` row (policy engine or analyst).
+      type: object
+      additionalProperties: false
+      required: [id, evidence_ref, tier, decided_by_kind, decided_by, reason_codes, condition_codes, legal_prohibition, template_id, bundle_version, created_at]
+      properties:
+        id:
+          $ref: '#/components/schemas/DecisionId'
+        evidence_ref:
+          $ref: '#/components/schemas/EvidenceRef'
+        tier:
+          $ref: '#/components/schemas/Tier'
+        decided_by_kind:
+          type: string
+          enum: [policy_engine, analyst]
+        decided_by:
+          description: '`policy_engine` or an analyst subject id.'
+          type: string
+          pattern: '^[A-Za-z0-9|._:-]{1,255}$'
+        reason_codes:
+          type: array
+          items:
+            type: string
+            maxLength: 128
+        condition_codes:
+          type: array
+          items:
+            $ref: '#/components/schemas/Code'
+        monthly_limit:
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - type: 'null'
+        legal_prohibition:
+          type: boolean
+        template_id:
+          $ref: '#/components/schemas/TemplateId'
+        bundle_version:
+          $ref: '#/components/schemas/BundleVersion'
+        supersedes_id:
+          oneOf:
+            - $ref: '#/components/schemas/DecisionId'
+            - type: 'null'
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+    ConditionOption:
+      description: A condition from the pinned bundle with its rendered template text.
+      type: object
+      additionalProperties: false
+      required: [code, template_id, text]
+      properties:
+        code:
+          $ref: '#/components/schemas/Code'
+        template_id:
+          $ref: '#/components/schemas/TemplateId'
+        text:
+          type: string
+          maxLength: 500
+    ApprovalOptions:
+      description: |
+        What the pinned bundle allows an analyst to choose (computed server-side; the decision endpoints enforce
+        the same bounds). Approvals are always T2.
+      type: object
+      additionalProperties: false
+      required: [tier, max_monthly_limit, mandatory_conditions, optional_conditions, reason_codes, four_eyes_required_for_decline]
+      properties:
+        tier:
+          const: T2_CONDITIONAL
+        max_monthly_limit:
+          $ref: '#/components/schemas/Money'
+        mandatory_conditions:
+          description: Pinned `post_review_conditions`; always applied.
+          type: array
+          items:
+            $ref: '#/components/schemas/ConditionOption'
+        optional_conditions:
+          description: Pinned `tier2_conditions` not already mandatory.
+          type: array
+          items:
+            $ref: '#/components/schemas/ConditionOption'
+        reason_codes:
+          type: object
+          additionalProperties: false
+          required: [approve, decline, appeal_uphold, appeal_overturn]
+          properties:
+            approve:
+              type: array
+              items:
+                $ref: '#/components/schemas/AnalystReasonCode'
+            decline:
+              type: array
+              items:
+                $ref: '#/components/schemas/AnalystReasonCode'
+            appeal_uphold:
+              type: array
+              items:
+                $ref: '#/components/schemas/AnalystReasonCode'
+            appeal_overturn:
+              type: array
+              items:
+                $ref: '#/components/schemas/AnalystReasonCode'
+        four_eyes_required_for_decline:
+          description: P1. True when the pinned `review.four_eyes_decline_segments` includes the case's segment.
+          type: boolean
+    AppealStatementView:
+      type: object
+      additionalProperties: false
+      required: [id, evidence_ref, submitted_at, text]
+      properties:
+        id:
+          $ref: '#/components/schemas/AppealStatementId'
+        evidence_ref:
+          $ref: '#/components/schemas/EvidenceRef'
+        submitted_at:
+          $ref: '#/components/schemas/Timestamp'
+        text:
+          description: Merchant free text. Untrusted; render as plain text.
+          type: string
+          maxLength: 4000
+    ReviewAppeal:
+      description: Analyst view of the appeal.
+      type: object
+      additionalProperties: false
+      required: [id, status, appealed_decision_id, opened_at, due_at, statements]
+      properties:
+        id:
+          $ref: '#/components/schemas/AppealId'
+        status:
+          type: string
+          enum: [open, decided]
+        outcome:
+          type: [string, 'null']
+          enum: [upheld, overturned, null]
+        appealed_decision_id:
+          $ref: '#/components/schemas/DecisionId'
+        opened_at:
+          $ref: '#/components/schemas/Timestamp'
+        due_at:
+          $ref: '#/components/schemas/Timestamp'
+        statements:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/AppealStatementView'
+        decided_at:
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+    AuditEntrySummary:
+      type: object
+      additionalProperties: false
+      required: [seq, evidence_ref, occurred_at, actor_type, actor_id, action, object_type, object_id]
+      properties:
+        seq:
+          type: integer
+          minimum: 1
+        evidence_ref:
+          $ref: '#/components/schemas/EvidenceRef'
+        occurred_at:
+          $ref: '#/components/schemas/Timestamp'
+        actor_type:
+          type: string
+          enum: [system, merchant, staff, service]
+        actor_id:
+          description: Pseudonymous (mrc_ id, IdP subject id or service name).
+          type: string
+          maxLength: 255
+        action:
+          type: string
+          maxLength: 64
+        object_type:
+          type: string
+          maxLength: 64
+        object_id:
+          type: string
+          maxLength: 128
+    AuditTrailSummary:
+      description: The case's audit entries (ids and codes only), newest last, capped at 100.
+      type: object
+      additionalProperties: false
+      required: [entries, total, truncated]
+      properties:
+        entries:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/AuditEntrySummary'
+        total:
+          type: integer
+          minimum: 0
+        truncated:
+          type: boolean
+    SummaryClaim:
+      type: object
+      additionalProperties: false
+      required: [text, citations]
+      properties:
+        text:
+          type: string
+          maxLength: 500
+        citations:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/EvidenceRef'
+    ReviewerSummary:
+      description: |
+        P1 (FR-4.2, ADR-0015). LLM-written, **advisory** summary. Every claim cites evidence refs in this pack;
+        claims whose citations do not resolve are dropped before serving (`dropped_claims`). Contains no tier,
+        score, limit, recommendation or decision field (ADR-0001) and is never an input to a decision.
+      type: object
+      additionalProperties: false
+      required: [id, advisory, generated_at, generator, prompt_version, claims, dropped_claims]
+      properties:
+        id:
+          $ref: '#/components/schemas/ReviewSummaryId'
+        advisory:
+          const: true
+        generated_at:
+          $ref: '#/components/schemas/Timestamp'
+        generator:
+          type: string
+          enum: [offline, anthropic]
+        model:
+          type: [string, 'null']
+          maxLength: 100
+        prompt_version:
+          type: string
+          maxLength: 64
+        claims:
+          type: array
+          maxItems: 30
+          items:
+            $ref: '#/components/schemas/SummaryClaim'
+        dropped_claims:
+          type: integer
+          minimum: 0
+    PendingProposal:
+      description: P1. A four-eyes decline proposal awaiting a second analyst.
+      type: object
+      additionalProperties: false
+      required: [proposal_id, proposed_by, proposed_at, outcome, reason_code]
+      properties:
+        proposal_id:
+          $ref: '#/components/schemas/AnalystDecisionId'
+        proposed_by:
+          $ref: '#/components/schemas/AnalystSubject'
+        proposed_at:
+          $ref: '#/components/schemas/Timestamp'
+        outcome:
+          const: decline
+        reason_code:
+          $ref: '#/components/schemas/AnalystReasonCode'
+    ReviewCaseEvidence:
+      description: The evidence pack (FR-4.2). P1 members (`reviewer_summary`, `pending_proposal`) are optional.
+      type: object
+      additionalProperties: false
+      required: [case, review_item, profile, checks, signals, risk, policy, decisions, approval_options, audit_trail]
+      properties:
+        case:
+          $ref: '#/components/schemas/ReviewCaseHeader'
+        review_item:
+          $ref: '#/components/schemas/ReviewQueueItem'
+        profile:
+          $ref: '#/components/schemas/ReviewProfile'
+        checks:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReviewCheck'
+        signals:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReviewSignal'
+        risk:
+          oneOf:
+            - $ref: '#/components/schemas/RiskBreakdown'
+            - type: 'null'
+        policy:
+          $ref: '#/components/schemas/PinnedPolicy'
+        decisions:
+          type: array
+          items:
+            $ref: '#/components/schemas/DecisionRecord'
+        approval_options:
+          oneOf:
+            - $ref: '#/components/schemas/ApprovalOptions'
+            - type: 'null'
+        appeal:
+          oneOf:
+            - $ref: '#/components/schemas/ReviewAppeal'
+            - type: 'null'
+        audit_trail:
+          $ref: '#/components/schemas/AuditTrailSummary'
+        reviewer_summary:
+          oneOf:
+            - $ref: '#/components/schemas/ReviewerSummary'
+            - type: 'null'
+        pending_proposal:
+          oneOf:
+            - $ref: '#/components/schemas/PendingProposal'
+            - type: 'null'
+        evidence_sha256:
+          description: Digest of this pack's evidence (summary staleness, FR-4.4).
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+    AssignReviewRequest:
+      type: object
+      additionalProperties: false
+      required: [review_item_id, assignee]
+      properties:
+        review_item_id:
+          $ref: '#/components/schemas/ReviewItemId'
+        assignee:
+          description: '`me` or an analyst subject id (senior_analyst only).'
+          type: string
+          pattern: '^(me|[A-Za-z0-9|._:-]{1,255})$'
+        expected_assignee:
+          description: Current assignee the caller expects (null = unassigned). Mismatch -> 409.
+          oneOf:
+            - $ref: '#/components/schemas/AnalystSubject'
+            - type: 'null'
+    UnassignReviewRequest:
+      type: object
+      additionalProperties: false
+      required: [review_item_id]
+      properties:
+        review_item_id:
+          $ref: '#/components/schemas/ReviewItemId'
+        expected_assignee:
+          oneOf:
+            - $ref: '#/components/schemas/AnalystSubject'
+            - type: 'null'
+    ReviewAssignment:
+      type: object
+      additionalProperties: false
+      required: [review_item_id, assignee, assigned_to_me]
+      properties:
+        review_item_id:
+          $ref: '#/components/schemas/ReviewItemId'
+        assignee:
+          oneOf:
+            - $ref: '#/components/schemas/AnalystSubject'
+            - type: 'null'
+        assigned_at:
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+        assigned_to_me:
+          type: boolean
+    ApproveReviewDecision:
+      description: Approve a T3 case at T2 within the pinned bundle's bounds.
+      type: object
+      additionalProperties: false
+      required: [outcome, review_item_id, tier, reason_code]
+      properties:
+        outcome:
+          const: approve
+        review_item_id:
+          $ref: '#/components/schemas/ReviewItemId'
+        tier:
+          const: T2_CONDITIONAL
+        reason_code:
+          $ref: '#/components/schemas/AnalystReasonCode'
+        monthly_limit:
+          description: Defaults to, and may not exceed, `approval_options.max_monthly_limit`.
+          $ref: '#/components/schemas/Money'
+        additional_condition_codes:
+          type: array
+          maxItems: 10
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/Code'
+        note:
+          description: Internal analyst note. Never shown to the merchant, logged or put in events.
+          type: string
+          minLength: 1
+          maxLength: 2000
+        summary_agreement:
+          $ref: '#/components/schemas/SummaryAgreement'
+    DeclineReviewDecision:
+      description: Decline a T3 case. Note is mandatory.
+      type: object
+      additionalProperties: false
+      required: [outcome, review_item_id, reason_code, note]
+      properties:
+        outcome:
+          const: decline
+        review_item_id:
+          $ref: '#/components/schemas/ReviewItemId'
+        reason_code:
+          $ref: '#/components/schemas/AnalystReasonCode'
+        note:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        summary_agreement:
+          $ref: '#/components/schemas/SummaryAgreement'
+    ReviewDecisionRequest:
+      oneOf:
+        - $ref: '#/components/schemas/ApproveReviewDecision'
+        - $ref: '#/components/schemas/DeclineReviewDecision'
+      discriminator:
+        propertyName: outcome
+        mapping:
+          approve: '#/components/schemas/ApproveReviewDecision'
+          decline: '#/components/schemas/DeclineReviewDecision'
+    ReviewDecisionResult:
+      type: object
+      additionalProperties: false
+      required: [status, review_item_id, decision_id, proposal_id, case_status]
+      properties:
+        status:
+          type: string
+          enum: [decided, awaiting_second_approval, proposal_rejected]
+        review_item_id:
+          $ref: '#/components/schemas/ReviewItemId'
+        decision_id:
+          oneOf:
+            - $ref: '#/components/schemas/DecisionId'
+            - type: 'null'
+        proposal_id:
+          oneOf:
+            - $ref: '#/components/schemas/AnalystDecisionId'
+            - type: 'null'
+        case_status:
+          $ref: '#/components/schemas/CaseStatus'
+        tier:
+          oneOf:
+            - $ref: '#/components/schemas/Tier'
+            - type: 'null'
+        decided_at:
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+    ConfirmReviewDecisionRequest:
+      type: object
+      additionalProperties: false
+      required: [proposal_id, confirm]
+      properties:
+        proposal_id:
+          $ref: '#/components/schemas/AnalystDecisionId'
+        confirm:
+          type: boolean
+        note:
+          type: string
+          minLength: 1
+          maxLength: 2000
+    UpholdAppealDecision:
+      type: object
+      additionalProperties: false
+      required: [outcome, appeal_id, reason_code, note]
+      properties:
+        outcome:
+          const: uphold
+        appeal_id:
+          $ref: '#/components/schemas/AppealId'
+        reason_code:
+          $ref: '#/components/schemas/AnalystReasonCode'
+        note:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        summary_agreement:
+          $ref: '#/components/schemas/SummaryAgreement'
+    OverturnAppealDecision:
+      type: object
+      additionalProperties: false
+      required: [outcome, appeal_id, reason_code, note]
+      properties:
+        outcome:
+          const: overturn
+        appeal_id:
+          $ref: '#/components/schemas/AppealId'
+        reason_code:
+          $ref: '#/components/schemas/AnalystReasonCode'
+        note:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        monthly_limit:
+          $ref: '#/components/schemas/Money'
+        additional_condition_codes:
+          type: array
+          maxItems: 10
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/Code'
+        summary_agreement:
+          $ref: '#/components/schemas/SummaryAgreement'
+    AppealDecisionRequest:
+      oneOf:
+        - $ref: '#/components/schemas/UpholdAppealDecision'
+        - $ref: '#/components/schemas/OverturnAppealDecision'
+      discriminator:
+        propertyName: outcome
+        mapping:
+          uphold: '#/components/schemas/UpholdAppealDecision'
+          overturn: '#/components/schemas/OverturnAppealDecision'
+    AppealDecisionResult:
+      type: object
+      additionalProperties: false
+      required: [appeal_id, outcome, decision_id, case_status, decided_at]
+      properties:
+        appeal_id:
+          $ref: '#/components/schemas/AppealId'
+        outcome:
+          type: string
+          enum: [upheld, overturned]
+        decision_id:
+          $ref: '#/components/schemas/DecisionId'
+        case_status:
+          $ref: '#/components/schemas/CaseStatus'
+        decided_at:
+          $ref: '#/components/schemas/Timestamp'
 
     # ------------------------------------------------------------ webhooks
     WebhookAck:
