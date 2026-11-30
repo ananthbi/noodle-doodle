@@ -247,7 +247,7 @@ def test_dev_oidc_refused_outside_dev() -> None:
 
 async def test_dev_staff_sign_in_body_from_web_reaches_review(client: httpx.AsyncClient) -> None:
     """The web dev sign-in posts {sub, roles, tenant_id} (apps/web/src/lib/devStaffLogin.ts); the
-    tid claim is the dev stand-in for the IdP org, so the analyst gets the default tenant's queue."""
+    tid claim stands in for the IdP org, so the analyst gets the default tenant's queue."""
     body = {"sub": "idp|analyst-0001", "roles": ["analyst"], "tenant_id": "ten_default"}
     token = await client.post("/dev-oidc/token", json=body, headers=idem())
     assert token.status_code == 200

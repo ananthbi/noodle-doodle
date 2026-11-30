@@ -8,6 +8,7 @@ import json
 from datetime import UTC, datetime
 from typing import Any
 
+from onboardkit_agents import agent_copy
 from onboardkit_core.constants import (
     TOPIC_APPEAL_DECIDED,
     TOPIC_KYC_UPDATED,
@@ -16,7 +17,6 @@ from onboardkit_core.constants import (
     TOPIC_PAYMENT_COMPLETED,
     TOPIC_REVIEW_DECIDED,
 )
-from onboardkit_agents import agent_copy
 from onboardkit_policy import Bundle
 from onboardkit_providers.mocks import MockKyb
 from onboardkit_worker.ports import ReviewSummaryDraft, SummaryClaim

@@ -108,4 +108,5 @@ def test_business_action_copy_is_plain_language() -> None:
     text = agent_copy("agent.business_action")
     assert "verify your business" in text
     assert "secure link" in text
-    assert "{" not in text and "http" not in text
+    assert "{" not in text
+    assert "http" not in text
