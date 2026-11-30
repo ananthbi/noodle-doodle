@@ -16,8 +16,21 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from onboardkit_api.authz import staff_tenant_resolver
 from onboardkit_api.deps import Deps
 from onboardkit_api.ratelimit import NoopRateLimiter, RateLimiter
+from onboardkit_api.review_records import (
+    AnalystDecisionRecord,
+    AppealRecord,
+    AuditRecord,
+    CheckDetail,
+    FullDecision,
+    QueueFilter,
+    QueueItem,
+    SignalRecord,
+    StatementRecord,
+    SummaryRecord,
+)
 from onboardkit_api.store import (
     AuditInput,
     CaseRecord,
@@ -58,9 +71,168 @@ class _State:
     receipts: dict[tuple[str, str], tuple[str, WebhookReceiptRecord]] = field(default_factory=dict)
     audit: dict[str, list[tuple[AuditEntry, bytes, bytes]]] = field(default_factory=dict)
     platform_audit: list[AuditInput] = field(default_factory=list)
+    # M2 review and appeals (tenant_id kept alongside each row, like RLS).
+    queue: dict[str, tuple[str, QueueItem]] = field(default_factory=dict)
+    assignments: list[tuple[str, str, str, str, str, str]] = field(default_factory=list)
+    check_details: list[tuple[str, str, CheckDetail]] = field(default_factory=list)
+    signals: list[tuple[str, str, SignalRecord]] = field(default_factory=list)
+    full_decisions: list[tuple[str, str, FullDecision]] = field(default_factory=list)
+    analyst: list[tuple[str, AnalystDecisionRecord]] = field(default_factory=list)
+    appeals: list[tuple[str, AppealRecord]] = field(default_factory=list)
+    statements: list[tuple[str, StatementRecord]] = field(default_factory=list)
+    summaries: list[tuple[str, SummaryRecord]] = field(default_factory=list)
+    bundles: dict[tuple[str, str], str] = field(default_factory=dict)
 
 
-class MemoryTenantUow:
+class _MemoryReviewUow:
+    """M2 store methods of `MemoryTenantUow` (same tenant filtering as RLS)."""
+
+    _s: _State
+    tenant_id: str
+
+    def _items(self) -> list[QueueItem]:
+        return [i for t, i in self._s.queue.values() if t == self.tenant_id]
+
+    async def list_queue(self, f: QueueFilter) -> Sequence[QueueItem]:
+        def keep(i: QueueItem) -> bool:
+            key = (i.due_at if f.sort == "due_at" else i.opened_at, i.id)
+            checks = [
+                i.closed_at is None,
+                f.kind is None or i.kind == f.kind,
+                f.industry_id is None or i.industry_id == f.industry_id,
+                f.region_id is None or i.region_id == f.region_id,
+                f.country is None or i.country == f.country,
+                f.segment is None or i.segment == f.segment,
+                f.assignee is None or (i.assignee_sub or "") == f.assignee,
+                f.due_before is None or i.due_at < f.due_before,
+                f.due_from is None or i.due_at >= f.due_from,
+                f.opened_before is None or i.opened_at <= f.opened_before,
+                f.opened_from is None or i.opened_at >= f.opened_from,
+                f.after is None or key > f.after,
+            ]
+            return all(checks)
+
+        rows = sorted(
+            (i for i in self._items() if keep(i)),
+            key=lambda i: (i.due_at if f.sort == "due_at" else i.opened_at, i.id),
+        )
+        return rows[: f.limit]
+
+    async def queue_items_for_case(
+        self, case_id: str, *, for_update: bool = False
+    ) -> Sequence[QueueItem]:
+        return sorted(
+            (i for i in self._items() if i.case_id == case_id), key=lambda i: (i.opened_at, i.id)
+        )
+
+    def _update_item(self, item_id: str, **changes: Any) -> None:
+        tenant, item = self._s.queue[item_id]
+        if tenant == self.tenant_id:
+            self._s.queue[item_id] = (tenant, replace(item, **changes))
+
+    async def set_assignee(self, item_id: str, assignee_sub: str | None, at: datetime) -> None:
+        self._update_item(
+            item_id, assignee_sub=assignee_sub, assigned_at=at if assignee_sub else None
+        )
+
+    async def close_item(self, item_id: str, decision_id: str, at: datetime) -> None:
+        self._update_item(item_id, closed_at=at, closed_by_decision_id=decision_id)
+
+    async def insert_assignment(
+        self, assignment_id: str, item_id: str, action: str, assignee_sub: str, actor_sub: str
+    ) -> None:
+        self._s.assignments.append(
+            (self.tenant_id, assignment_id, item_id, action, assignee_sub, actor_sub)
+        )
+
+    async def check_details(self, case_id: str) -> Sequence[CheckDetail]:
+        return [c for t, cid, c in self._s.check_details if t == self.tenant_id and cid == case_id]
+
+    async def case_signals(self, case_id: str) -> Sequence[SignalRecord]:
+        return [x for t, cid, x in self._s.signals if t == self.tenant_id and cid == case_id]
+
+    async def decisions_for_case(self, case_id: str) -> Sequence[FullDecision]:
+        return [d for t, cid, d in self._s.full_decisions if t == self.tenant_id and cid == case_id]
+
+    async def insert_decision(self, case_id: str, d: FullDecision) -> None:
+        if any(x.id == d.id for _, _, x in self._s.full_decisions):
+            raise ValueError("unique violation: decision id")
+        self._s.full_decisions.append((self.tenant_id, case_id, d))
+        self._s.decisions.append(
+            (
+                self.tenant_id,
+                case_id,
+                DecisionRecord(
+                    d.id,
+                    d.tier,
+                    d.template_id,
+                    d.monthly_limit_minor,
+                    d.currency,
+                    list(d.condition_codes),
+                    d.bundle_version,
+                    d.created_at,
+                ),
+            )
+        )
+
+    async def analyst_decisions(self, item_ids: Sequence[str]) -> Sequence[AnalystDecisionRecord]:
+        wanted = set(item_ids)
+        return [a for t, a in self._s.analyst if t == self.tenant_id and a.review_item_id in wanted]
+
+    async def insert_analyst_decision(self, a: AnalystDecisionRecord) -> None:
+        taken = {(x.decision_id, x.proposal_id) for _, x in self._s.analyst}
+        if a.decision_id and any(d == a.decision_id for d, _ in taken):
+            raise ValueError("unique violation: analyst_decisions.decision_id")
+        if a.proposal_id and any(p == a.proposal_id for _, p in taken):
+            raise ValueError("unique violation: analyst_decisions.proposal_id")
+        self._s.analyst.append((self.tenant_id, a))
+
+    async def appeal_for_case(self, case_id: str) -> AppealRecord | None:
+        found = [a for t, a in self._s.appeals if t == self.tenant_id and a.case_id == case_id]
+        return found[0] if found else None
+
+    async def appeal_statements(self, appeal_id: str) -> Sequence[StatementRecord]:
+        return [
+            x for t, x in self._s.statements if t == self.tenant_id and x.appeal_id == appeal_id
+        ]
+
+    async def insert_appeal_statement(self, statement_id: str, appeal_id: str, body: str) -> None:
+        self._s.statements.append(
+            (self.tenant_id, StatementRecord(statement_id, appeal_id, body, _now()))
+        )
+
+    async def audit_for_case(self, case_id: str, limit: int) -> tuple[Sequence[AuditRecord], int]:
+        rows = [
+            AuditRecord(
+                e.seq, e.occurred_at, e.actor_type, e.actor_id, e.action, e.object_type,
+                e.object_id,
+            )
+            for e, _, _ in self._s.audit.get(self.tenant_id, [])
+            if e.case_id == case_id
+        ]  # fmt: skip
+        return rows[-limit:], len(rows)
+
+    async def latest_summary(self, item_id: str) -> SummaryRecord | None:
+        found = [
+            x for t, x in self._s.summaries if t == self.tenant_id and x.review_item_id == item_id
+        ]
+        return found[-1] if found else None
+
+    async def policy_bundle(self, bundle_hash: str) -> str | None:
+        return self._s.bundles.get((self.tenant_id, bundle_hash))
+
+    async def insert_agent_message(
+        self, message_id: str, case_id: str, template_id: str, body: str
+    ) -> None:
+        self._s.messages[message_id] = (
+            self.tenant_id,
+            case_id,
+            MessageRecord(message_id, "agent", body, template_id),
+            _now(),
+        )
+
+
+class MemoryTenantUow(_MemoryReviewUow):
     def __init__(self, state: _State, tenant_id: str) -> None:
         self._s = state
         self.tenant_id = tenant_id
@@ -387,6 +559,99 @@ class MemoryStore:
     def seed_decision(self, tenant_id: str, case_id: str, record: DecisionRecord) -> None:
         self.state.decisions.append((tenant_id, case_id, record))
 
+    def seed_review(
+        self,
+        case_id: str,
+        bundle: Any,
+        *,
+        kind: str = "review",
+        tier: str = "T3_REVIEW",
+        decided_by: str = "policy_engine",
+        industry_id: str = "retail_goods",
+        country: str = "US",
+        segment: str = "sole_prop",
+        inputs: dict[str, Any] | None = None,
+        opened_at: datetime | None = None,
+    ) -> QueueItem:
+        """What the worker leaves behind for a T3 case (or a declined case's appeal): pinned
+        bundle, decision, open work item (and the appeal row)."""
+        case = self.state.cases[case_id]
+        tenant = case.tenant_id
+        now = opened_at or _now()
+        self.state.bundles[(tenant, bundle.hash)] = bundle.canonical_json()
+        status = "in_review" if kind == "review" else "declined"
+        self.state.cases[case_id] = replace(
+            case,
+            status=status,
+            bundle_hash=bundle.hash,
+            bundle_version=bundle.version,
+            profile_confirmed_at=now,
+            profile_confirmed_revision=1,
+            profile_revision=1,
+            profile={
+                "business_name": "Synthetic Co",
+                "industry_id": industry_id,
+                "industry_confidence": 0.9,
+                "segment": segment,
+                "country": country,
+                "channels": ["website"],
+            },
+        )
+        dec = FullDecision(
+            id=new_id("dec"),
+            tier=tier,
+            risk_score=40,
+            reason_codes=["signal:prompt_injection_suspected"] if kind == "review" else [
+                "sanctions_strong_match"
+            ],
+            condition_codes=[],
+            monthly_limit_minor=None,
+            currency=None,
+            legal_prohibition=tier == "DECLINE" and decided_by == "policy_engine",
+            template_id="decision.t3_review" if tier == "T3_REVIEW" else (
+                "decision.declined_legal" if decided_by == "policy_engine"
+                else "decision.declined_after_review"
+            ),
+            bundle_hash=bundle.hash,
+            bundle_version=bundle.version,
+            decided_by_kind="policy_engine" if decided_by == "policy_engine" else "analyst",
+            decided_by=decided_by,
+            inputs=inputs or {},
+            inputs_sha256="0" * 64,
+            supersedes_id=None,
+            created_at=now,
+        )  # fmt: skip
+        uow = MemoryTenantUow(self.state, tenant)
+        self.state.full_decisions.append((tenant, case_id, dec))
+        self.state.decisions.append(
+            (tenant, case_id, DecisionRecord(
+                dec.id, dec.tier, dec.template_id, None, None, [], dec.bundle_version, now
+            ))
+        )  # fmt: skip
+        appeal_id = None
+        if kind == "appeal":
+            appeal = AppealRecord(new_id("apl"), case_id, dec.id, 5, now, now + timedelta(days=7))
+            self.state.appeals.append((tenant, appeal))
+            appeal_id = appeal.id
+        item = QueueItem(
+            id=new_id("rvw"),
+            case_id=case_id,
+            kind="appeal" if kind == "appeal" else "review",
+            opened_decision_id=dec.id,
+            appeal_id=appeal_id,
+            industry_id=industry_id,
+            region_id="na",
+            country=country,
+            segment=segment,
+            reason_codes=list(dec.reason_codes),
+            has_injection_signal=kind == "review",
+            opened_at=now,
+            due_at=now + (timedelta(hours=24) if kind == "review" else timedelta(days=7)),
+        )
+        self.state.queue[item.id] = (tenant, item)
+        del uow
+        return item
+
     def set_case(self, case_id: str, **changes: Any) -> None:
         self.state.cases[case_id] = replace(self.state.cases[case_id], **changes)
 
@@ -538,4 +803,5 @@ def make_test_deps(
         session_rate_limiter=session_rate_limiter or NoopRateLimiter(),
         webhook_rate_limiter=webhook_rate_limiter or NoopRateLimiter(),
         anonymous_tenant=anonymous_tenant,
+        staff_tenant=staff_tenant_resolver({}, allow_tid_claim=True),
     )

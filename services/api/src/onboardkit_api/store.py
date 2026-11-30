@@ -15,6 +15,18 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal, Protocol
 
+from onboardkit_api.review_records import (
+    AnalystDecisionRecord,
+    AppealRecord,
+    AuditRecord,
+    CheckDetail,
+    FullDecision,
+    QueueFilter,
+    QueueItem,
+    SignalRecord,
+    StatementRecord,
+    SummaryRecord,
+)
 from onboardkit_core.audit import ActorType
 from onboardkit_core.case_events import CaseEventRecord
 
@@ -57,6 +69,8 @@ class CaseRecord:
     created_at: datetime
     updated_at: datetime
     claimed: bool
+    bundle_hash: str | None = None
+    profile_confirmed_revision: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -200,6 +214,51 @@ class TenantUow(Protocol):
         self, provider: str, vendor_event_id: str
     ) -> WebhookReceiptRecord | None: ...
     async def mark_webhook_signalled(self, provider: str, vendor_event_id: str) -> None: ...
+
+    # ---- M2 review and appeals (review_records.py)
+    async def list_queue(self, f: QueueFilter) -> Sequence[QueueItem]: ...
+    async def queue_items_for_case(
+        self, case_id: str, *, for_update: bool = False
+    ) -> Sequence[QueueItem]:
+        """Every work item of the case, oldest first (at most one is open)."""
+        ...
+
+    async def set_assignee(self, item_id: str, assignee_sub: str | None, at: datetime) -> None: ...
+    async def close_item(self, item_id: str, decision_id: str, at: datetime) -> None: ...
+    async def insert_assignment(
+        self, assignment_id: str, item_id: str, action: str, assignee_sub: str, actor_sub: str
+    ) -> None: ...
+    async def check_details(self, case_id: str) -> Sequence[CheckDetail]: ...
+    async def case_signals(self, case_id: str) -> Sequence[SignalRecord]: ...
+    async def decisions_for_case(self, case_id: str) -> Sequence[FullDecision]:
+        """Oldest first."""
+        ...
+
+    async def insert_decision(self, case_id: str, d: FullDecision) -> None: ...
+    async def analyst_decisions(self, item_ids: Sequence[str]) -> Sequence[AnalystDecisionRecord]:
+        """Oldest first."""
+        ...
+
+    async def insert_analyst_decision(self, a: AnalystDecisionRecord) -> None: ...
+    async def appeal_for_case(self, case_id: str) -> AppealRecord | None: ...
+    async def appeal_statements(self, appeal_id: str) -> Sequence[StatementRecord]: ...
+    async def insert_appeal_statement(
+        self, statement_id: str, appeal_id: str, body: str
+    ) -> None: ...
+    async def audit_for_case(self, case_id: str, limit: int) -> tuple[Sequence[AuditRecord], int]:
+        """The newest ``limit`` entries (oldest first) and the total count."""
+        ...
+
+    async def latest_summary(self, item_id: str) -> SummaryRecord | None: ...
+    async def policy_bundle(self, bundle_hash: str) -> str | None:
+        """The pinned bundle's canonical JSON (``policy_bundles``)."""
+        ...
+
+    async def insert_agent_message(
+        self, message_id: str, case_id: str, template_id: str, body: str
+    ) -> None:
+        """Template copy for the merchant (FR-1.7), rendered from the pinned bundle."""
+        ...
 
 
 class UnscopedUow(Protocol):

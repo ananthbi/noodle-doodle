@@ -179,3 +179,152 @@ async def test_cross_tenant_case_is_invisible(
     ).token
     resp = await client.get(f"/v1/cases/{a['case_id']}", headers=bearer(forged))
     assert resp.status_code == 404  # RLS hides tenant A's case from a tenant-B context
+
+
+async def test_review_queue_decision_and_appeal_on_postgres(
+    env: tuple[httpx.AsyncClient, AsyncEngine, Any],
+) -> None:
+    """M2 tables under RLS: queue, evidence pack, assign, analyst decline, appeal statement and
+    senior uphold, all through the api against migration 0002."""
+    from datetime import UTC, datetime, timedelta
+    from pathlib import Path
+
+    from onboardkit_policy import load_bundle
+
+    client, su, deps = env
+    bundle = load_bundle(Path(__file__).resolve().parents[3] / "packs")  # noqa: ASYNC240
+    s = (await client.post("/v1/sessions", headers=idem())).json()
+    case_id = s["case_id"]
+    dec_id, item_id = new_id("dec"), new_id("rvw")
+    now = datetime.now(UTC)
+    profile = {
+        "business_name": "Synthetic Co",
+        "industry_id": "retail_goods",
+        "industry_confidence": 0.9,
+        "segment": "sole_prop",
+        "country": "US",
+        "channels": ["website"],
+    }
+    async with su.begin() as conn:  # what the worker writes at pin + T3
+        await conn.execute(
+            text(
+                "INSERT INTO policy_bundles (tenant_id, bundle_hash, bundle_version, "
+                "canonical_json) VALUES ('ten_default', :h, :v, :j)"
+            ),
+            {"h": bundle.hash, "v": bundle.version, "j": bundle.canonical_json()},
+        )
+        await conn.execute(
+            text(
+                "UPDATE cases SET status = 'in_review', profile = CAST(:p AS jsonb), "
+                "profile_revision = 1, profile_confirmed_revision = 1, "
+                "profile_confirmed_at = now(), bundle_hash = :h, bundle_version = :v WHERE id = :c"
+            ),
+            {"p": json.dumps(profile), "h": bundle.hash, "v": bundle.version, "c": case_id},
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO decisions (id, tenant_id, case_id, tier, risk_score, template_id, "
+                "bundle_hash, bundle_version, decided_by_kind, decided_by, inputs, inputs_sha256) "
+                "VALUES (:d, 'ten_default', :c, 'T3_REVIEW', 40, 'decision.t3_review', :h, :v, "
+                "'policy_engine', 'policy_engine', '{}'::jsonb, :sha)"
+            ),
+            {"d": dec_id, "c": case_id, "h": bundle.hash, "v": bundle.version, "sha": "0" * 64},
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO review_queue (id, tenant_id, case_id, kind, opened_decision_id, "
+                "industry_id, region_id, country, segment, opened_at, due_at) VALUES (:i, "
+                "'ten_default', :c, 'review', :d, 'retail_goods', 'na', 'US', 'sole_prop', "
+                ":o, :due)"
+            ),
+            {"i": item_id, "c": case_id, "d": dec_id, "o": now, "due": now + timedelta(hours=24)},
+        )
+    assert deps.dev_oidc is not None
+    analyst = bearer(deps.dev_oidc.mint("idp|a1", ["analyst"], tenant_id="ten_default"))
+    senior = bearer(deps.dev_oidc.mint("idp|s1", ["senior_analyst"], tenant_id="ten_default"))
+
+    queue = (await client.get("/v1/review/cases?assignee=unassigned", headers=analyst)).json()
+    assert item_id in [i["review_item_id"] for i in queue["items"]]
+    pack = await client.get(f"/v1/review/cases/{case_id}", headers=analyst)
+    assert pack.status_code == 200, pack.text
+    assert pack.json()["approval_options"]["tier"] == "T2_CONDITIONAL"
+    assigned = await client.post(
+        f"/v1/review/cases/{case_id}/assign",
+        headers={**analyst, **idem()},
+        json={"review_item_id": item_id, "assignee": "me"},
+    )
+    assert assigned.status_code == 200, assigned.text
+    declined = await client.post(
+        f"/v1/review/cases/{case_id}/decision",
+        headers={**analyst, **idem()},
+        json={
+            "outcome": "decline",
+            "review_item_id": item_id,
+            "reason_code": "fraud_indicators",
+            "note": "synthetic note",
+        },
+    )
+    assert declined.status_code == 200, declined.text
+    human_decline = declined.json()["decision_id"]
+
+    # The worker opens the appeal of the analyst decline (Balaji 2026-11-30).
+    apl, item2 = new_id("apl"), new_id("rvw")
+    async with su.begin() as conn:
+        await conn.execute(
+            text(
+                "INSERT INTO appeals (id, tenant_id, case_id, appealed_decision_id, "
+                "sla_business_days, opened_at, due_at) VALUES (:a, 'ten_default', :c, :d, 5, "
+                ":o, :due)"
+            ),
+            {"a": apl, "c": case_id, "d": human_decline, "o": now, "due": now + timedelta(days=7)},
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO review_queue (id, tenant_id, case_id, kind, opened_decision_id, "
+                "appeal_id, industry_id, region_id, country, segment, opened_at, due_at) VALUES "
+                "(:i, 'ten_default', :c, 'appeal', :d, :a, 'retail_goods', 'na', 'US', "
+                "'sole_prop', :o, :due)"
+            ),
+            {"i": item2, "c": case_id, "d": human_decline, "a": apl, "o": now,
+             "due": now + timedelta(days=7)},
+        )  # fmt: skip
+        await conn.execute(
+            text("UPDATE merchants SET claimed_at = now() WHERE id = :m"), {"m": s["merchant_id"]}
+        )
+    stmt = await client.post(
+        f"/v1/cases/{case_id}/appeal",
+        headers={**bearer(s["session_token"]), **idem()},
+        json={"statement": "We are a different company."},
+    )
+    assert stmt.status_code == 202, stmt.text
+    await client.post(
+        f"/v1/review/cases/{case_id}/assign",
+        headers={**senior, **idem()},
+        json={"review_item_id": item2, "assignee": "me"},
+    )
+    upheld = await client.post(
+        f"/v1/review/cases/{case_id}/appeal/decision",
+        headers={**senior, **idem()},
+        json={
+            "outcome": "uphold",
+            "appeal_id": apl,
+            "reason_code": "prohibited_activity_confirmed",
+            "note": "synthetic",
+        },
+    )
+    assert upheld.status_code == 200, upheld.text
+    async with su.begin() as conn:
+        rows = (
+            await conn.execute(
+                text(
+                    "SELECT tier, decided_by_kind FROM decisions WHERE case_id = :c "
+                    "ORDER BY created_at"
+                ),
+                {"c": case_id},
+            )
+        ).all()
+    assert [tuple(r) for r in rows] == [
+        ("T3_REVIEW", "policy_engine"),
+        ("DECLINE", "analyst"),
+        ("DECLINE", "analyst"),
+    ]

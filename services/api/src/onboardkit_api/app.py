@@ -13,14 +13,23 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.cors import CORSMiddleware
 from starlette.routing import Match
 
-from onboardkit_api.authz import ROUTE_POLICIES
+from onboardkit_api.authz import ROUTE_POLICIES, staff_tenant_resolver
 from onboardkit_api.deps import Deps
 from onboardkit_api.eventbus import RedisEventBus
 from onboardkit_api.middleware import AuthzMiddleware
 from onboardkit_api.problems import FieldError as ProblemFieldError
 from onboardkit_api.problems import ProblemError, from_error, problem_response, pydantic_pointer
 from onboardkit_api.ratelimit import RedisRateLimiter
-from onboardkit_api.routes import admin, cases, events, health, sessions, webhooks
+from onboardkit_api.routes import (
+    admin,
+    appeals,
+    cases,
+    events,
+    health,
+    review,
+    sessions,
+    webhooks,
+)
 from onboardkit_api.store_sql import SqlStore
 from onboardkit_api.vault_client import HttpVaultClient
 from onboardkit_api.webhooks import build_webhook_sources
@@ -80,6 +89,9 @@ def build_deps(settings: Settings) -> Deps:
         ),
         webhook_rate_limiter=RedisRateLimiter(
             redis, settings.webhook_rate_limit_per_minute, prefix="webhook"
+        ),
+        staff_tenant=staff_tenant_resolver(
+            settings.staff_org_tenants, allow_tid_claim=settings.is_dev
         ),
         on_shutdown=[close],
     )
@@ -189,7 +201,9 @@ def create_app(deps: Deps | None = None, settings: Settings | None = None) -> Fa
         redoc_url=None,
     )
     app.state.deps = resolved
-    routers = [m.router for m in (sessions, cases, events, webhooks, admin, health)]
+    routers = [
+        m.router for m in (sessions, cases, appeals, review, events, webhooks, admin, health)
+    ]
     if resolved.dev_oidc is not None:
         routers.append(health.dev_router)
     for router in routers:

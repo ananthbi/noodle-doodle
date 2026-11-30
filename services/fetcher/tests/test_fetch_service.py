@@ -330,11 +330,11 @@ async def test_service_fetch_ok(client: httpx.AsyncClient) -> None:
     [
         (None, 401, "unauthenticated"),
         ("Basic abc", 401, "unauthenticated"),
-        (f"Bearer {token(aud='vault')}", 401, "invalid_token"),
-        (f"Bearer {token(ttl=-60)}", 401, "invalid_token"),
-        (f"Bearer {token(secret='x' * 40)}", 401, "invalid_token"),
-        (f"Bearer {token(ttl=3600)}", 401, "token_lifetime_too_long"),
-        (f"Bearer {token(sub='api')}", 403, "caller_not_allowed"),
+        (lambda: f"Bearer {token(aud='vault')}", 401, "invalid_token"),
+        (lambda: f"Bearer {token(ttl=-60)}", 401, "invalid_token"),
+        (lambda: f"Bearer {token(secret='x' * 40)}", 401, "invalid_token"),
+        (lambda: f"Bearer {token(ttl=3600)}", 401, "token_lifetime_too_long"),
+        (lambda: f"Bearer {token(sub='api')}", 403, "caller_not_allowed"),
         (
             "Bearer " + jwt.encode({"sub": "worker", "aud": "fetcher"}, key="", algorithm="none"),
             401,
@@ -343,9 +343,12 @@ async def test_service_fetch_ok(client: httpx.AsyncClient) -> None:
     ],
 )
 async def test_service_auth(
-    client: httpx.AsyncClient, auth: str | None, status: int, code: str
+    client: httpx.AsyncClient, auth: str | Callable[[], str] | None, status: int, code: str
 ) -> None:
-    headers = {"Authorization": auth} if auth else {}
+    # Tokens are minted when the test runs: a 60 s token minted at collection time expires
+    # before this runs in a long suite.
+    value = auth() if callable(auth) else auth
+    headers = {"Authorization": value} if value else {}
     resp = await client.post(
         "/internal/v1/fetch", json={"url": "https://x.example/"}, headers=headers
     )

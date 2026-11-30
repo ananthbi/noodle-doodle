@@ -35,6 +35,8 @@ class Deps:
     webhook_rate_limiter: RateLimiter = field(default_factory=NoopRateLimiter)
     #: Resolves the tenant for anonymous sessions from the request host (M1: always ten_default).
     anonymous_tenant: Callable[[Request], str] | None = None
+    #: Maps a verified staff token (IdP organization) to its tenant; None = no tenant (403).
+    staff_tenant: Callable[[StaffPrincipal], str | None] | None = None
     on_shutdown: list[Callable[[], Awaitable[None]]] = field(default_factory=list)
 
 
