@@ -153,7 +153,7 @@ export function collectEvidenceRefs(pack: ReviewCaseEvidence): ReadonlySet<strin
  * format characters). React already renders text inertly; this additionally makes hidden characters visible so an
  * attacker cannot make an excerpt read differently from what it contains.
  */
-const HIDDEN_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F­؜᠎​-‏‪-‮⁠-⁤⁦-⁯﻿]/g;
+const HIDDEN_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff]/g;
 
 export function revealHiddenChars(text: string): string {
   return text.replace(HIDDEN_CHARS, (ch) => `[U+${ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}]`);

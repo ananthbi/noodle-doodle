@@ -82,8 +82,8 @@ describe("formatting", () => {
 
 describe("revealHiddenChars", () => {
   it("makes bidi overrides, zero-width and control characters visible", () => {
-    expect(revealHiddenChars("pay‮evil‬")).toBe("pay[U+202E]evil[U+202C]");
-    expect(revealHiddenChars("a​b﻿c\u0007")).toBe("a[U+200B]b[U+FEFF]c[U+0007]");
+    expect(revealHiddenChars("pay\u202eevil\u202c")).toBe("pay[U+202E]evil[U+202C]");
+    expect(revealHiddenChars("a\u200bb\ufeffc\u0007")).toBe("a[U+200B]b[U+FEFF]c[U+0007]");
   });
 
   it("keeps ordinary text, newlines, tabs and markup characters as-is", () => {

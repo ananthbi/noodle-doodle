@@ -31,7 +31,7 @@ describe("UntrustedText", () => {
   });
 
   it("makes direction overrides visible", () => {
-    expect(html(<UntrustedText text={"ok‮evil"} source="s" />)).toContain("ok[U+202E]evil");
+    expect(html(<UntrustedText text={"ok\u202eevil"} source="s" />)).toContain("ok[U+202E]evil");
   });
 });
 

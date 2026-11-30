@@ -289,7 +289,9 @@ async def test_review_queue_decision_and_appeal_on_postgres(
              "due": now + timedelta(days=7)},
         )  # fmt: skip
         await conn.execute(
-            text("UPDATE merchants SET claimed_at = now() WHERE id = :m"), {"m": s["merchant_id"]}
+            # A claimed merchant must have a tokenized email (merchants CHECK); synthetic token id.
+            text("UPDATE merchants SET email_token = :t, claimed_at = now() WHERE id = :m"),
+            {"m": s["merchant_id"], "t": new_id("tok")},
         )
     stmt = await client.post(
         f"/v1/cases/{case_id}/appeal",

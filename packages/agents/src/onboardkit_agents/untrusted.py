@@ -186,11 +186,11 @@ _PATTERNS: tuple[tuple[str, str], ...] = (
 _COMPILED: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
     (pid, re.compile(rx, re.IGNORECASE | re.DOTALL)) for pid, rx in _PATTERNS
 )
-_ZERO_WIDTH = re.compile("[​-‏‪-‮⁠-⁤⁦-⁩﻿­]")
+_ZERO_WIDTH = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\u00ad]")
 #: Unicode tag characters (U+E0000-U+E007F): invisible, and used to smuggle ASCII to models.
 _TAGS = re.compile("[\U000e0000-\U000e007f]")
-_BIDI_OVERRIDE = re.compile("[‭‮]")
-_BIDI_RUN = re.compile("‮([^‪-‮⁦-⁩\n]*)")
+_BIDI_OVERRIDE = re.compile("[\u202d\u202e]")
+_BIDI_RUN = re.compile("\u202e([^\u202a-\u202e\u2066-\u2069\n]*)")
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _SPACES = re.compile(r"\s+")
 _SPACED_LETTERS = re.compile(r"\b(?:[^\W\d_] ){2,}[^\W\d_]\b")

@@ -37,7 +37,7 @@ describe("SseParser", () => {
 
   it("strips a leading byte-order mark only at stream start", () => {
     const parser = new SseParser();
-    const out = parser.feed("﻿data: x\n\n");
+    const out = parser.feed("\ufeffdata: x\n\n");
     expect(out[0]?.data).toBe("x");
   });
 
