@@ -70,6 +70,49 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # ------------------------------------------------------------------ evals: ADR-0015 agent gates (offline provider)
+  # Golden set (>= 100), red-team (>= 50) and reviewer-summary faithfulness on the deterministic offline provider.
+  # Fails on: any false auto-approval, industry accuracy < 90%, injection neutralization < 100%, summary
+  # faithfulness < 95%, any PII in a prompt. Never calls a model and needs no secrets. The summary is emitted as a
+  # ::notice/::error annotation (readable without signing in) and the report is uploaded as an artifact.
+  evals:
+    name: evals (ADR-0015 agent gates, offline)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      LLM_PROVIDER: offline
+      # evals/ is not a uv workspace member yet (root pyproject belongs to the Contracts lane).
+      PYTHONPATH: ${{ github.workspace }}/evals/src
+      MYPYPATH: ${{ github.workspace }}/evals/src
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - name: Install workspace
+        run: make sync
+      - name: mypy --strict (evals)
+        run: uv run mypy evals/src evals/tests
+      - name: Eval harness tests
+        run: uv run pytest evals/tests -p no:cacheprovider
+      - name: Offline eval gates
+        run: uv run python -m onboardkit_evals run --github --out evals/reports
+      - name: Upload eval report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: eval-report
+          path: evals/reports/
+          if-no-files-found: ignore
+          retention-days: 30
+
   # ------------------------------------------------------------------ integration: real Postgres + Redis
   integration:
     name: integration (postgres + redis)
