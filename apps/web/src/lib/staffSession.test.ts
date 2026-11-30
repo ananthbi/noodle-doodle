@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fakeStaffJwt } from "@/testing/reviewFixtures";
 import { clearStaffSession, decodeStaffToken, hasRole, loadStaffSession, saveStaffToken } from "./staffSession";
-import { fetchDevStaffToken, isDevStaffLoginEnabled } from "./devStaffLogin";
+import { DEV_STAFF_TENANT_ID, fetchDevStaffToken, isDevStaffLoginEnabled } from "./devStaffLogin";
 
 const NOW = Date.parse("2026-11-30T12:00:00Z");
 const exp = NOW / 1000 + 900;
@@ -73,7 +73,7 @@ describe("dev staff sign-in gate", () => {
     expect(isDevStaffLoginEnabled({})).toBe(false);
   });
 
-  it("posts sub and role to the dev issuer and returns the token", async () => {
+  it("posts sub, role and the dev tenant to the dev issuer and returns the token", async () => {
     const fetchImpl = vi.fn(async () =>
       new Response(JSON.stringify({ access_token: "x".repeat(40), token_type: "Bearer" }), { status: 200 }),
     );
@@ -81,7 +81,13 @@ describe("dev staff sign-in gate", () => {
     expect(token).toBe("x".repeat(40));
     const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("http://api.test.invalid/dev-oidc/token");
-    expect(JSON.parse(String(init.body))).toEqual({ sub: "idp|analyst-0001", roles: ["senior_analyst"] });
+    // Matches the API's DevTokenRequest (extra fields are rejected); without a tenant the token resolves to none.
+    expect(JSON.parse(String(init.body))).toEqual({
+      sub: "idp|analyst-0001",
+      roles: ["senior_analyst"],
+      tenant_id: DEV_STAFF_TENANT_ID,
+    });
+    expect(DEV_STAFF_TENANT_ID).toMatch(/^ten_[a-z0-9-]{1,64}$/);
     expect((init.headers as Record<string, string>)["Idempotency-Key"]).toMatch(/.{16,}/);
   });
 
