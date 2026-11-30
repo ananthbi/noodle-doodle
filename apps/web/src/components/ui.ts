@@ -17,3 +17,22 @@ export const label = "block font-medium text-stone-900";
 export const hint = "mt-1 text-sm text-stone-700";
 
 export const errorText = "mt-1 text-sm font-medium text-red-800";
+
+export const linkText = `font-medium text-emerald-900 underline underline-offset-2 hover:text-emerald-950 ${focusRing}`;
+
+export const tableCell = "border-b border-stone-200 px-3 py-2 text-left align-top text-sm text-stone-900";
+
+export const tableHead = "border-b-2 border-stone-400 px-3 py-2 text-left text-sm font-semibold text-stone-900";
+
+export const badge = "inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-semibold";
+
+/** Badge colours; every pair is >= 4.5:1 text contrast. Never rely on colour alone: badges always carry text. */
+export const badgeTone = {
+  neutral: "border-stone-500 bg-stone-100 text-stone-900",
+  ok: "border-emerald-700 bg-emerald-50 text-emerald-950",
+  warn: "border-amber-700 bg-amber-50 text-amber-950",
+  danger: "border-red-700 bg-red-50 text-red-900",
+  info: "border-sky-700 bg-sky-50 text-sky-950",
+} as const;
+
+export const dangerButton = `inline-flex min-h-11 items-center justify-center rounded-lg bg-red-800 px-4 py-2 font-semibold text-white hover:bg-red-900 disabled:cursor-not-allowed disabled:bg-stone-500 ${focusRing}`;

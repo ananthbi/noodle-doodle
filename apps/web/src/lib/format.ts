@@ -23,6 +23,13 @@ export function fromMinorUnits(money: Money, locale: string = DEFAULT_LOCALE): n
   return money.amount_minor / 10 ** digits;
 }
 
+/** A calendar date for merchant copy ("December 7, 2026"). Empty for an unparseable timestamp. */
+export function formatDate(iso: string, locale: string = DEFAULT_LOCALE): string {
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return "";
+  return new Intl.DateTimeFormat(locale, { dateStyle: "long" }).format(ms);
+}
+
 export function formatDuration(totalSeconds: number): string {
   const rounded = Math.max(0, Math.round(totalSeconds));
   const minutes = Math.floor(rounded / 60);

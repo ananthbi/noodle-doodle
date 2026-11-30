@@ -18,6 +18,7 @@ export type Phase = "start" | "loading" | "ready" | "missingSession" | "loadErro
 export type ConnectionState = "idle" | "connecting" | "open" | "reconnecting" | "stopped";
 export type ConfirmResult = "ok" | "conflict" | "invalid" | "error";
 export type ClaimResult = ClaimStatus | "invalid" | "error";
+export type AppealResult = "ok" | "claim_required" | "closed" | "limit" | "unavailable" | "invalid" | "error";
 
 const REFRESH_DEBOUNCE_MS = 150;
 
@@ -31,6 +32,7 @@ export interface Onboarding {
   retryMessage(localId: string): Promise<void>;
   confirm(edits?: ProfileEdits): Promise<ConfirmResult>;
   claim(email: string): Promise<ClaimResult>;
+  submitAppeal(statement: string, idempotencyKey: string): Promise<AppealResult>;
   reload(): void;
 }
 
@@ -162,6 +164,17 @@ export function useOnboarding(apiBaseUrl: string, initialCaseId: string | null):
       notes.push(t("announce.paymentLink"));
     }
     if (state.status === "live" && before.status !== "live") notes.push(t("announce.live"));
+    if (state.appeal && !before.appeal && state.appeal.status === "open") notes.push(t("announce.appealOpened"));
+    if (
+      state.appeal &&
+      before.appeal &&
+      state.appeal.statements_submitted > before.appeal.statements_submitted
+    ) {
+      notes.push(t("announce.appealReceived"));
+    }
+    if (state.appeal?.status === "decided" && before.appeal?.status !== "decided") {
+      notes.push(t("announce.appealDecided"));
+    }
     if (notes.length > 0) setAnnouncement(notes.join(" "));
   }, [state]);
 
@@ -279,7 +292,54 @@ export function useOnboarding(apiBaseUrl: string, initialCaseId: string | null):
     [api, caseId],
   );
 
+  /**
+   * Add the merchant's statement to the open appeal. The statement is free text that may contain personal data: it
+   * goes straight to the API and is never stored in the reducer, logged or announced. The caller keeps the
+   * Idempotency-Key for retries of the same text.
+   */
+  const submitAppeal = useCallback(
+    async (statement: string, idempotencyKey: string): Promise<AppealResult> => {
+      const token = tokenRef.current;
+      if (!caseId || !token) return "error";
+      try {
+        const accepted = await api.submitAppeal(caseId, token, statement, idempotencyKey);
+        dispatch({ type: "appealSubmitted", appeal: accepted.appeal });
+        return "ok";
+      } catch (error) {
+        if (!(error instanceof ApiError)) return "error";
+        switch (error.code) {
+          case "claim_required":
+            return "claim_required";
+          case "appeal_closed":
+            return "closed";
+          case "appeal_statement_limit_reached":
+            return "limit";
+          case "appeal_not_available":
+            return "unavailable";
+          case "validation_failed":
+          case "payload_too_large":
+            return "invalid";
+          default:
+            return "error";
+        }
+      }
+    },
+    [api, caseId],
+  );
+
   const reload = useCallback(() => setReloadCount((n) => n + 1), []);
 
-  return { phase, state, connection, announcement, start, sendMessage, retryMessage, confirm, claim, reload };
+  return {
+    phase,
+    state,
+    connection,
+    announcement,
+    start,
+    sendMessage,
+    retryMessage,
+    confirm,
+    claim,
+    submitAppeal,
+    reload,
+  };
 }

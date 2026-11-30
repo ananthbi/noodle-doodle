@@ -2,14 +2,23 @@
 
 import { useState } from "react";
 import type { CaseStatus, IntegrationRecommendation, PaymentView } from "@/api/types";
-import { t } from "@/i18n/messages";
+import { t, type MessageKey } from "@/i18n/messages";
 import type { DecisionState } from "@/lib/caseReducer";
 import { formatDuration, formatMoney } from "@/lib/format";
 import { safeExternalUrl } from "@/lib/safeUrl";
 import { card, heading, primaryButton } from "./ui";
 
-/** Decision copy is template-rendered by the backend (FR-1.7); it is shown as plain text. */
-export function DecisionPanel({ decision }: { decision: DecisionState }) {
+/** Plain-language explanations for well-known condition codes; the binding terms are the template text itself. */
+const CONDITION_HELP: Readonly<Record<string, MessageKey>> = {
+  rolling_reserve: "decision.conditionHelp.rolling_reserve",
+  payout_hold: "decision.conditionHelp.payout_hold",
+};
+
+/**
+ * Decision copy is template-rendered by the backend (FR-1.7); it is shown as plain text. `hasAppeal` hides the
+ * generic "ask for a review" line when the appeal panel below already offers exactly that.
+ */
+export function DecisionPanel({ decision, hasAppeal = false }: { decision: DecisionState; hasAppeal?: boolean }) {
   return (
     <section aria-labelledby="decision-heading" className={card} data-testid="decision" data-tier={decision.tier}>
       <h2 id="decision-heading" className={heading}>
@@ -26,14 +35,27 @@ export function DecisionPanel({ decision }: { decision: DecisionState }) {
       {decision.conditions.length > 0 ? (
         <>
           <h3 className="mt-3 font-medium text-stone-900">{t("decision.conditions")}</h3>
-          <ul className="mt-1 list-disc pl-5 text-stone-900" data-testid="decision-conditions">
-            {decision.conditions.map((condition) => (
-              <li key={condition.code}>{condition.text}</li>
-            ))}
+          <p className="mt-1 text-sm text-stone-700" data-testid="decision-conditions-intro">
+            {t("decision.conditionsIntro")}
+          </p>
+          <ul className="mt-1 list-disc space-y-1 pl-5 text-stone-900" data-testid="decision-conditions">
+            {decision.conditions.map((condition) => {
+              const help = CONDITION_HELP[condition.code];
+              return (
+                <li key={condition.code} data-testid="decision-condition" data-code={condition.code}>
+                  <span className="whitespace-pre-wrap">{condition.text}</span>
+                  {help ? (
+                    <span className="mt-0.5 block text-sm text-stone-700" data-testid="decision-condition-help">
+                      {t(help)}
+                    </span>
+                  ) : null}
+                </li>
+              );
+            })}
           </ul>
         </>
       ) : null}
-      <p className="mt-3 text-sm text-stone-700">{t("decision.humanReview")}</p>
+      {hasAppeal ? null : <p className="mt-3 text-sm text-stone-700">{t("decision.humanReview")}</p>}
     </section>
   );
 }
@@ -132,7 +154,18 @@ export function LiveBanner({ ttftSeconds }: { ttftSeconds: number | null }) {
   );
 }
 
-export function StatusNotice({ status, waitlistMessage }: { status: CaseStatus; waitlistMessage: string | null }) {
+interface StatusNoticeProps {
+  status: CaseStatus;
+  waitlistMessage: string | null;
+  claimed?: boolean;
+  hasAppeal?: boolean;
+}
+
+/**
+ * Plain-language status for states where the merchant waits (review), can't continue (decline) or is waitlisted (J5).
+ * Each says what happens next and whether they need to do anything.
+ */
+export function StatusNotice({ status, waitlistMessage, claimed = false, hasAppeal = false }: StatusNoticeProps) {
   const text =
     status === "in_review"
       ? t("status.in_review")
@@ -142,9 +175,35 @@ export function StatusNotice({ status, waitlistMessage }: { status: CaseStatus; 
           ? (waitlistMessage ?? t("status.waitlisted"))
           : null;
   if (!text) return null;
+  const next =
+    status === "in_review"
+      ? t("status.in_review.next")
+      : status === "declined"
+        ? hasAppeal
+          ? t("status.declined.appeal")
+          : t("status.declined.next")
+        : status === "waitlisted"
+          ? claimed
+            ? t("status.waitlisted.nextClaimed")
+            : t("status.waitlisted.next")
+          : null;
   return (
-    <section className={card} data-testid={`status-${status}`}>
-      <p className="whitespace-pre-wrap text-stone-900">{text}</p>
+    <section className={card} data-testid={`status-${status}`} aria-labelledby={`status-${status}-heading`}>
+      <h2 id={`status-${status}-heading`} className={heading}>
+        {status === "in_review"
+          ? t("status.in_review.heading")
+          : status === "declined"
+            ? t("status.declined.heading")
+            : t("status.waitlisted.heading")}
+      </h2>
+      <p className="mt-2 whitespace-pre-wrap text-stone-900" data-testid={`status-${status}-message`}>
+        {text}
+      </p>
+      {next ? (
+        <p className="mt-2 text-sm text-stone-700" data-testid={`status-${status}-next`}>
+          {next}
+        </p>
+      ) : null}
     </section>
   );
 }

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { CaseStatus, ProfileEdits } from "@/api/types";
 import { t } from "@/i18n/messages";
 import { advanceStatus } from "@/lib/caseReducer";
+import { AppealPanel } from "./AppealPanel";
 import { ChatPanel } from "./ChatPanel";
 import { ChecksList } from "./ChecksList";
 import { ClaimStep } from "./ClaimStep";
@@ -148,12 +149,20 @@ export function OnboardingApp({ apiBaseUrl, initialCaseId }: Props) {
             {confirmed ? (
               <ChecksList ref={checksHeadingRef} requiredChecks={state.requiredChecks} checks={state.checks} />
             ) : null}
-            {state.decision ? <DecisionPanel decision={state.decision} /> : null}
+            {state.decision ? <DecisionPanel decision={state.decision} hasAppeal={state.appeal !== null} /> : null}
+            {state.appeal ? (
+              <AppealPanel appeal={state.appeal} claimed={state.claimed} onSubmit={onboarding.submitAppeal} />
+            ) : null}
             {status === "awaiting_payment" || status === "live" || state.payment || state.integration ? (
               <PaymentStep status={status} integration={state.integration} payment={state.payment} />
             ) : null}
             {status === "in_review" || status === "declined" || status === "waitlisted" ? (
-              <StatusNotice status={status} waitlistMessage={state.waitlistMessage} />
+              <StatusNotice
+                status={status}
+                waitlistMessage={state.waitlistMessage}
+                claimed={state.claimed}
+                hasAppeal={state.appeal !== null}
+              />
             ) : null}
           </div>
         </div>
