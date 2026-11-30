@@ -1,9 +1,17 @@
+import type { Metadata } from "next";
 import { ReviewApp } from "@/components/review/ReviewApp";
+import { t } from "@/i18n/messages";
+import { tr } from "@/i18n/reviewMessages";
 import { getApiBaseUrl } from "@/lib/config";
 import { isDevStaffLoginEnabled } from "@/lib/devStaffLogin";
 import { filtersFromSearch } from "@/lib/review";
 
-type SearchParams = Promise<Record<string, string | string[] | undefined>>;
+export const metadata: Metadata = {
+  title: `${tr("review.queue.heading")} · ${tr("review.title")} · ${t("app.title")}`,
+  robots: { index: false, follow: false },
+};
+
+type SearchParams =Promise<Record<string, string | string[] | undefined>>;
 
 export default async function ReviewQueuePage({ searchParams }: { searchParams: SearchParams }) {
   const raw = await searchParams;

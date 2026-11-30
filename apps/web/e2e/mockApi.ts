@@ -114,7 +114,42 @@ export async function installMockApi(page: Page): Promise<MockApi> {
     }
     if (method === "POST" && url.pathname === `${caseBase}/claim`) {
       view.claimed = true;
+      if (view.appeal) view.appeal = { ...view.appeal, can_submit: view.appeal.status === "open" };
       await json(route, 202, { claim_status: "claimed" });
+      return;
+    }
+    if (method === "POST" && url.pathname === `${caseBase}/appeal`) {
+      // Mirrors submitAppeal: claimed session, open appeal, statement cap.
+      const appeal = view.appeal;
+      if (!view.claimed) {
+        await json(route, 403, { type: "about:blank", title: "claim required", status: 403, code: "claim_required" });
+        return;
+      }
+      if (!appeal) {
+        await json(route, 409, { type: "about:blank", title: "no appeal", status: 409, code: "appeal_not_available" });
+        return;
+      }
+      if (appeal.status !== "open") {
+        await json(route, 409, { type: "about:blank", title: "closed", status: 409, code: "appeal_closed" });
+        return;
+      }
+      if (appeal.statements_submitted >= appeal.max_statements) {
+        await json(route, 409, { type: "about:blank", title: "limit", status: 409, code: "appeal_statement_limit_reached" });
+        return;
+      }
+      const submitted = appeal.statements_submitted + 1;
+      view.appeal = {
+        ...appeal,
+        statements_submitted: submitted,
+        can_submit: submitted < appeal.max_statements,
+        template_id: "appeal.received",
+        message: "We received your details. A person will review them.",
+      };
+      api.push({
+        type: "appeal.statement_received",
+        data: { appeal_id: appeal.id, statements_submitted: submitted, template_id: "appeal.received", message: view.appeal.message },
+      });
+      await json(route, 202, { appeal: view.appeal, event_cursor: String(seq) });
       return;
     }
     if (method === "GET" && url.pathname === caseBase) {

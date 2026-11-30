@@ -24,7 +24,8 @@ export default defineConfig({
     command: `node node_modules/next/dist/bin/next start --port ${port}`,
     url: `http://127.0.0.1:${port}/healthz`,
     reuseExistingServer: !process.env.CI,
-    env: { NEXT_PUBLIC_API_URL: "http://api.test.invalid" },
+    // ENV=test enables the dev-only staff sign-in for the reviewer-console journeys (never set in sandbox/prod).
+    env: { NEXT_PUBLIC_API_URL: "http://api.test.invalid", ENV: "test" },
     timeout: 60_000,
   },
 });
