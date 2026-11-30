@@ -29,11 +29,13 @@ from onboardkit_agents.models import (
 )
 from onboardkit_agents.tracing import AgentTrace, CollectingTraceSink
 from onboardkit_agents.untrusted import (
+    INJECTION_SIGNAL,
     MERCHANT_SOURCE,
     InjectionFinding,
     find_injections,
     prepare_merchant_text,
     scan_injection,
+    source_code,
 )
 from onboardkit_policy.models import Money, Signal
 
@@ -137,8 +139,16 @@ class IntakeAgent:
         signals: list[Signal] = [*scan_injection(text, MERCHANT_SOURCE)]
         findings = [SourcedFinding(MERCHANT_SOURCE, f) for f in find_injections(text)]
         for page in pages:
-            signals += scan_injection(page.text, page.source)
-            findings += [SourcedFinding(page.source, f) for f in find_injections(page.text)]
+            # Fence-time findings cover the whole raw page (beyond the cap, before escaping); the
+            # rescan covers FencedContent built elsewhere.
+            page_findings = {
+                pid: InjectionFinding(pid, excerpt) for pid, excerpt in page.injection_findings
+            }
+            for f in find_injections(page.text):
+                page_findings.setdefault(f.pattern_id, f)
+            if page_findings:
+                signals.append(Signal(code=INJECTION_SIGNAL, source=source_code(page.source)))
+            findings += [SourcedFinding(page.source, f) for f in page_findings.values()]
 
         redacted, truncated = prepare_merchant_text(text)
         before = len(self._traces.traces) if self._traces else 0

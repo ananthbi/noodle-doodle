@@ -23,6 +23,15 @@ class IndustryInfo:
     name: str
     keywords: tuple[str, ...]
     integration_preferences: tuple[str, ...] = ()
+    #: Pack risk facts used only to break keyword ties toward the more restrictive industry
+    #: (the confidence of a tie stays low, so it routes to review either way).
+    base_risk: int = 0
+    prohibited: bool = False
+    requires_review: bool = False
+
+    @property
+    def restrictiveness(self) -> tuple[bool, bool, int]:
+        return self.prohibited, self.requires_review, self.base_risk
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,7 +81,15 @@ class IntakeKnowledge:
     @classmethod
     def from_bundle(cls, bundle: Bundle) -> IntakeKnowledge:
         industries = {
-            i.id: IndustryInfo(i.id, i.name, tuple(i.keywords), tuple(i.integration_preferences))
+            i.id: IndustryInfo(
+                i.id,
+                i.name,
+                tuple(i.keywords),
+                tuple(i.integration_preferences),
+                base_risk=i.base_risk,
+                prohibited=i.prohibited,
+                requires_review=i.requires_review,
+            )
             for i in bundle.industries.values()
         }
         segments = {s.id: tuple(s.keywords) for s in bundle.segments.values()}
