@@ -582,3 +582,26 @@ Additive contract changes for M2: OpenAPI 0.2.0 (review + appeal endpoints, 9 ne
 `web_category_match`, `check_types`, `review` plus 4 templates. The full list is in `docs/plan/backlog-m2.md`
 ("M2 contracts"). Schemathesis (e2e.yml) fails on the new operations until the api implements them (unknown routes
 answer 404 instead of the documented 401).
+
+### 2026-11-30 · Backend (M2 tasks 4–10) → Contracts, Agents, Frontend, QA, Platform · Reviewer, appeals, KYB, J4
+- **Contracts (needs sign-off):** additive optional `naics` (NAICS prefixes) on `industry.schema.json`, for KYB
+  industry-code corroboration (Balaji 2026-11-30). Separate commit `feat(contracts): optional industry pack field
+  naics`. `CheckResult` gains optional `category_match` and `industry_code` (`{scheme: naics|mcc, code}`); the
+  decision `inputs_hash` omits them while unset, so pre-M2 decisions replay unchanged.
+- **Contract text vs decisions:** openapi `submitAppeal`/`decideAppeal` descriptions say only automated declines
+  are appealable; per Balaji 2026-11-30 **every decline is appealable once** (the worker opens an appeal for analyst
+  declines too) and the appeal decider must not be the analyst who made the appealed decision (403 `forbidden`).
+  Suggest a doc-only contract PR. Behaviour and schemas are unchanged.
+- **Staff tenancy:** `STAFF_ORG_TENANTS` (JSON, IdP `org_id` -> tenant id) in core Settings; the `tid` claim is
+  honoured only in ENV=local|test (DevOidc). `/dev-oidc/token` accepts `tenant_id`. Staff `sub` must match
+  `AnalystSubject` (no `@`) on review routes, else 403. Platform: set `STAFF_ORG_TENANTS` per environment.
+- **Agents:** `ReviewerSummarizer` port in `services/worker/ports.py` (`summarize(tenant_id, case_id,
+  review_item_id) -> ReviewSummaryDraft | None`, default `NoopSummarizer`); wire `ReviewSummaryAgent` there. Please
+  add agent copy `agent.business_action` (CA hosted KYB link); the worker emits `check.action_required` for
+  `business_registration` without a chat message until it exists.
+- **Worker least privilege (threat model D4):** the worker now also builds the `kyb` capability (Middesk result
+  reads only; the create still goes through the vault forward). New env: `PERSONA_KYB_TEMPLATE_ID` (unset ->
+  CA KYB fails closed to T3), `WORKER_REVIEW_TIMEOUT_S`, `WORKER_APPEAL_TIMEOUT_S`.
+- **Frontend/QA:** case events `review.queued`, `review.assigned`, `review.decided` are persisted but not streamed
+  to merchants; `case.appealed` streams as `appeal.statement_received`. `DecisionView.conditions[].text` is now
+  rendered from the pinned bundle. Hosted KYB inquiries run after the identity inquiry (one hosted flow at a time).

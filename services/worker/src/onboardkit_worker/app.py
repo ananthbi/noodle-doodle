@@ -35,7 +35,8 @@ if TYPE_CHECKING:
 
 #: Max concurrent onboarding workflows per worker process (DBOS queue worker_concurrency).
 #: Vendor capabilities the worker calls directly (threat model D4); see `amain`.
-WORKER_PROVIDER_NEEDS: frozenset[Capability] = frozenset({"kyc", "payments"})
+#: `kyb` = Middesk result reads (no PII is sent; the create goes through the vault forward).
+WORKER_PROVIDER_NEEDS: frozenset[Capability] = frozenset({"kyc", "kyb", "payments"})
 WORKER_CONCURRENCY = int(os.environ.get("WORKER_CONCURRENCY", "20"))
 _deps: Deps | None = None
 
@@ -110,8 +111,9 @@ async def amain() -> None:  # pragma: no cover - process wiring, exercised by co
     vault_secret = settings.secret("vault_worker_secret")
     engine = create_engine(settings.database_url, pool_size=settings.db_pool_size)
     redis = aioredis.from_url(settings.redis_url)
-    # Least privilege (threat model D4): the worker calls Persona (inquiries) and PayPal (orders)
-    # directly; sanctions/KYB go through the vault forward and webhooks arrive at the api.
+    # Least privilege (threat model D4): the worker calls Persona (KYC + KYB inquiries), Middesk
+    # (result reads only) and PayPal (orders) directly; sanctions and the KYB create (which carry
+    # PII) go through the vault forward, and webhooks arrive at the api.
     providers = build_providers(needs=WORKER_PROVIDER_NEEDS)
     configure(
         Deps(
@@ -126,6 +128,9 @@ async def amain() -> None:  # pragma: no cover - process wiring, exercised by co
             ids=CoreIds(),
             vendor_mode=settings.vendor_mode,
             cfg=cfg,
+            kyb=providers.kyb,
+            kyb_hosted=providers.kyb_hosted,
+            # summarizer: NoopSummarizer until the agents lane ships ReviewSummaryAgent.
         )
     )
     DBOS(config=dbos_config(settings.database_url))

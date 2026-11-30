@@ -3,6 +3,8 @@ schema_version: 1
 id: cbd_nutraceutical
 name: CBD and nutraceuticals
 mcc: ['5499']
+# NAICS 2022 prefixes for KYB vendor corroboration (ADR-0001): medicinal/botanical manufacturing, health supplement stores.
+naics: ['325411', '456191']
 keywords: [cbd, hemp, gummies, supplements, nutraceutical, tincture, cannabidiol, wellness oils]
 base_risk: 45
 requires_review: true

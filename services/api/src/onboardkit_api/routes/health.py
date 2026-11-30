@@ -45,6 +45,8 @@ class DevTokenRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     sub: str = Field(min_length=1, max_length=200, pattern=r"^[A-Za-z0-9|@._:-]+$")
     roles: list[str] = Field(default_factory=list, max_length=10)
+    #: Stand-in for the IdP organization (M2 analyst roles are tenant-scoped, ADR-0010).
+    tenant_id: str | None = Field(default=None, pattern=r"^ten_[a-z0-9-]{1,64}$")
 
 
 @dev_router.get("/dev-oidc/.well-known/jwks.json", include_in_schema=False)
@@ -62,4 +64,5 @@ async def dev_token(request: Request) -> JSONResponse:
     if dev is None:  # pragma: no cover
         raise ProblemError("not_found")
     req, _ = await parse_command(request, DevTokenRequest)
-    return JSONResponse({"access_token": dev.mint(req.sub, req.roles), "token_type": "Bearer"})
+    token = dev.mint(req.sub, req.roles, tenant_id=req.tenant_id)
+    return JSONResponse({"access_token": token, "token_type": "Bearer"})

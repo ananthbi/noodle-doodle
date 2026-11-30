@@ -25,6 +25,13 @@ class WorkerConfig:
     confirm_poll_max_s: float = 300.0
     kyc_timeout_s: float = 24 * 3600
     payment_timeout_s: float = 7 * 24 * 3600
+    #: How long the workflow waits for an analyst decision / an appeal decision. The queue item
+    #: stays open after a timeout; the workflow then ends in `in_review` / `declined`.
+    review_timeout_s: float = 90 * 24 * 3600
+    appeal_timeout_s: float = 90 * 24 * 3600
+    #: Middesk KYB is asynchronous: re-read the business this many times, this far apart.
+    kyb_poll_attempts: int = 6
+    kyb_poll_interval_s: float = 600.0
 
     # Explicit per-step timeouts (seconds).
     db_step_timeout_s: float = 15.0
@@ -50,4 +57,6 @@ class WorkerConfig:
             intake_idle_timeout_s=_f("WORKER_INTAKE_IDLE_TIMEOUT_S", d.intake_idle_timeout_s),
             kyc_timeout_s=_f("WORKER_KYC_TIMEOUT_S", d.kyc_timeout_s),
             payment_timeout_s=_f("WORKER_PAYMENT_TIMEOUT_S", d.payment_timeout_s),
+            review_timeout_s=_f("WORKER_REVIEW_TIMEOUT_S", d.review_timeout_s),
+            appeal_timeout_s=_f("WORKER_APPEAL_TIMEOUT_S", d.appeal_timeout_s),
         )

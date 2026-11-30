@@ -115,6 +115,7 @@ def cross_field_errors(doc: BundleDocument) -> list[str]:
     unknown = [i for i in doc.policy.corroboration_required_industries if i not in doc.industries]
     if unknown:
         errors.append(f"policy.corroboration_required_industries: unknown industries {unknown}")
+    errors += _m2_errors(doc)
     if UNKNOWN_INDUSTRY not in doc.industries:
         errors.append(f"industry pack '{UNKNOWN_INDUSTRY}' is required as the fallback")
     for key, ind in doc.industries.items():
@@ -165,6 +166,35 @@ def _policy_errors(pol: GlobalPolicy) -> list[str]:
         unused = sorted(fields - set(tpl.variables))
         if unused:
             errors.append(f"policy.decision_templates.{tid}: text uses undeclared {unused}")
+    return errors
+
+
+def _m2_errors(doc: BundleDocument) -> list[str]:
+    """Web category match, check executors, review settings and vendor industry codes."""
+    errors: list[str] = []
+    pol = doc.policy
+    if pol.web_category_match is not None:
+        refs = set(pol.web_category_match.conflicting_industries)
+        for conflicts in pol.web_category_match.conflicting_industries.values():
+            refs |= set(conflicts)
+        unknown = sorted(refs - set(doc.industries))
+        if unknown:
+            errors.append(f"policy.web_category_match: unknown industries {unknown}")
+    for name, ctype in pol.check_types.items():
+        if ctype.web_policy_scan is None:  # the only executor (web_policy_scan) needs them
+            errors.append(f"policy.check_types.{name}: web_policy_scan parameters are required")
+    if pol.review is not None:
+        missing = [s.value for s in pol.review.four_eyes_decline_segments]
+        missing = [s for s in missing if s not in doc.segments]
+        if missing:
+            errors.append(f"policy.review.four_eyes_decline_segments: unknown segments {missing}")
+    # One NAICS prefix in two industries makes the vendor code ambiguous (no corroboration).
+    owners: dict[str, str] = {}
+    for ind in doc.industries.values():
+        for prefix in ind.naics or ():
+            if prefix in owners:
+                errors.append(f"industries.{ind.id}.naics: '{prefix}' is also in {owners[prefix]}")
+            owners.setdefault(prefix, ind.id)
     return errors
 
 

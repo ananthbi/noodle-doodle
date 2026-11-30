@@ -36,6 +36,15 @@ ProblemCode = Literal[
     "webhook_vendor_unknown",
     "dependency_unavailable",
     "internal_error",
+    "claim_required",
+    "review_item_not_open",
+    "review_assignment_conflict",
+    "decision_outside_policy",
+    "pinned_bundle_unavailable",
+    "four_eyes_conflict",
+    "appeal_not_available",
+    "appeal_closed",
+    "appeal_statement_limit_reached",
 ]
 
 _DEFAULTS: Final[dict[str, tuple[int, str]]] = {
@@ -61,6 +70,15 @@ _DEFAULTS: Final[dict[str, tuple[int, str]]] = {
     "webhook_vendor_unknown": (404, "Unknown webhook vendor"),
     "dependency_unavailable": (503, "A dependency is unavailable"),
     "internal_error": (500, "Internal error"),
+    "claim_required": (403, "Claim your application before this step"),
+    "review_item_not_open": (409, "The review item is not open on this case"),
+    "review_assignment_conflict": (409, "The review item's assignment does not match"),
+    "decision_outside_policy": (422, "The decision is outside what the pinned policy allows"),
+    "pinned_bundle_unavailable": (409, "The case's pinned policy bundle is unavailable"),
+    "four_eyes_conflict": (409, "A second, different analyst must confirm this decision"),
+    "appeal_not_available": (409, "There is no appeal on this case"),
+    "appeal_closed": (409, "The appeal has been decided"),
+    "appeal_statement_limit_reached": (409, "The appeal already has the maximum statements"),
 }
 
 

@@ -3,6 +3,8 @@ schema_version: 1
 id: travel_ticketing
 name: Travel and ticketing
 mcc: ['4722', '7922']
+# NAICS 2022 prefixes for KYB vendor corroboration: travel arrangement and reservation services.
+naics: ['5615']
 keywords: [travel agency, tours, tour, tickets, ticketing, events, festival, cruises, vacation packages, retreats]
 base_risk: 30
 extra_checks: [refund_policy]

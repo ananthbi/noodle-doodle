@@ -32,7 +32,7 @@ from onboardkit_api.authz import (
 from onboardkit_api.deps import Deps
 from onboardkit_api.problems import problem_response
 from onboardkit_api.ratelimit import client_address, rate_limit_headers
-from onboardkit_core.auth import MerchantPrincipal, verify_session_token
+from onboardkit_core.auth import MerchantPrincipal, StaffPrincipal, verify_session_token
 from onboardkit_core.constants import DEFAULT_TENANT_ID
 from onboardkit_core.log import get_logger
 from onboardkit_core.tenancy import tenant_context
@@ -81,7 +81,12 @@ class AuthzMiddleware:
             verify_staff=self.deps.verify_staff,
         )
         anonymous_tenant = self._anonymous_tenant(scope)
-        decision = authorize(access, principal, params, anonymous_tenant=anonymous_tenant)
+        staff_tenant = None
+        if isinstance(principal, StaffPrincipal) and self.deps.staff_tenant is not None:
+            staff_tenant = self.deps.staff_tenant(principal)
+        decision = authorize(
+            access, principal, params, anonymous_tenant=anonymous_tenant, staff_tenant=staff_tenant
+        )
         status_holder = {"status": 0}
 
         async def send_wrapper(message: Mapping[str, object]) -> None:

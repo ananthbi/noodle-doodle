@@ -1,8 +1,8 @@
 """Provider configuration from the environment (docs/plan/backlog-m0-m1.md, "Env vars").
 
 Extra vars beyond the brief (logged in docs/plan/coordination.md): PERSONA_INQUIRY_TEMPLATE_ID,
-PERSONA_WEBHOOK_SECRET, MIDDESK_API_KEY, MOCK_WEBHOOK_SECRET, MOCK_VENDOR_PUBLIC_URL,
-VENDOR_TIMEOUT_S.
+PERSONA_KYB_TEMPLATE_ID, PERSONA_WEBHOOK_SECRET, MIDDESK_API_KEY, MOCK_WEBHOOK_SECRET,
+MOCK_VENDOR_PUBLIC_URL, VENDOR_TIMEOUT_S.
 """
 
 from __future__ import annotations
@@ -28,6 +28,8 @@ class ProviderSettings(BaseSettings):
 
     persona_api_key: SecretStr | None = None
     persona_inquiry_template_id: str = ""
+    #: Persona KYB (business) inquiry template for CA corporations (registry, BN, UBO capture).
+    persona_kyb_template_id: str = ""
     persona_webhook_secret: SecretStr | None = None
     opensanctions_api_key: SecretStr | None = None
     middesk_api_key: SecretStr | None = None

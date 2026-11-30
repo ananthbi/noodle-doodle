@@ -43,6 +43,11 @@ REQUIRED_TEMPLATES: dict[str, str] = {
     "decision.t3_review": "in_review",
     "decision.declined_legal": "declined",
     "case.waitlisted": "waitlisted",
+    # M2 human review and appeals.
+    "decision.declined_after_review": "declined",
+    "appeal.received": "appeal",
+    "appeal.upheld": "appeal",
+    "appeal.overturned": "appeal",
 }
 
 
@@ -83,6 +88,10 @@ class IndustryPack(Frozen):
     requires_review: bool = False
     extra_checks: tuple[CheckName, ...] = ()
     integration_preferences: tuple[str, ...] = ()
+    #: NAICS code prefixes (2-6 digits) matched against a KYB vendor's industry classification
+    #: (corroboration, ADR-0001). None (not an empty tuple) keeps the bundle hash of packs
+    #: without the field unchanged.
+    naics: tuple[Annotated[str, Field(pattern=r"^[0-9]{2,6}$")], ...] | None = None
 
 
 class SegmentPack(Frozen):

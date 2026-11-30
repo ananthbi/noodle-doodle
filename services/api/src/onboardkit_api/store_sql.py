@@ -25,6 +25,7 @@ from onboardkit_api.store import (
     TenantRecord,
     WebhookReceiptRecord,
 )
+from onboardkit_api.store_sql_review import SqlReviewMixin
 from onboardkit_core import audit as core_audit
 from onboardkit_core.case_events import CaseEventRecord, append_case_event
 from onboardkit_core.db import set_tenant
@@ -73,7 +74,7 @@ def _event(row: CaseEvent) -> CaseEventRecord:
     )
 
 
-class SqlTenantUow:
+class SqlTenantUow(SqlReviewMixin):
     def __init__(self, session: AsyncSession, tenant_id: str) -> None:
         self.session = session
         self.tenant_id = tenant_id
@@ -200,6 +201,8 @@ class SqlTenantUow:
             created_at=case.created_at,
             updated_at=case.updated_at,
             claimed=claimed_at is not None,
+            bundle_hash=case.bundle_hash,
+            profile_confirmed_revision=case.profile_confirmed_revision,
         )
 
     async def update_case_profile(

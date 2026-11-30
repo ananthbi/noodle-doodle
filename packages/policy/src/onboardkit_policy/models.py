@@ -77,6 +77,21 @@ class MerchantProfile(Frozen):
     confirmed: bool = False
 
 
+CategoryMatch = Literal["match", "no_match", "conflict", "not_evaluated"]
+"""Web-presence category match (backlog-m2 task 10; read by decide() only when enabled)."""
+
+
+class IndustryCode(Frozen):
+    """A vendor's industry classification, normalized (e.g. Middesk NAICS on a KYB result).
+
+    Only the scheme and the numeric code are kept: no vendor label text. Matched against the
+    industry packs' ``naics`` / ``mcc`` lists for corroboration (ADR-0001, decision 2026-11-30).
+    """
+
+    scheme: Literal["naics", "mcc"]
+    code: Annotated[str, Field(pattern=r"^[0-9]{2,6}$")]
+
+
 class CheckResult(Frozen):
     """A terminal check result from a provider. No free text, no vendor payloads, no PII."""
 
@@ -93,6 +108,13 @@ class CheckResult(Frozen):
     )
     reason_code: Code | None = None
     error_code: Code | None = None
+    category_match: CategoryMatch | None = Field(
+        default=None, description="web_presence only: category match against the pack keywords."
+    )
+    industry_code: IndustryCode | None = Field(
+        default=None,
+        description="KYB only: the vendor's industry classification (corroboration input).",
+    )
 
 
 class Signal(Frozen):

@@ -7,10 +7,11 @@ review outcome (or raises `NotFinalError`).
 
 from __future__ import annotations
 
+import re
 from typing import Any
 from urllib.parse import quote
 
-from onboardkit_policy import CheckResult
+from onboardkit_policy import CheckResult, IndustryCode
 from onboardkit_policy.models import CheckStatus
 from onboardkit_providers.errors import NotFinalError, VendorResponseInvalidError
 from onboardkit_providers.http import VendorHttpClient, json_object
@@ -24,6 +25,33 @@ _STATUS: dict[str, CheckStatus] = {
     "in_review": "review",
     "in_audit": "review",
 }
+
+
+_NAICS = re.compile(r"^[0-9]{2,6}$")
+
+
+def naics_code(business: dict[str, Any]) -> IndustryCode | None:
+    """The business's NAICS code from Middesk's industry classification, normalized.
+
+    VERIFY IN SANDBOX: the shape assumed here (``industry_classification.categories[]`` with a
+    ``classification_system`` of ``NAICS`` and the code in ``code`` / ``naics_code`` /
+    ``category``) follows Middesk's docs and has not been checked against a recorded sandbox
+    response yet. Anything else yields None, so corroboration simply does not happen (the case
+    falls back to merchant choice or review); it can never approve on its own.
+    """
+    classification = business.get("industry_classification")
+    categories = classification.get("categories") if isinstance(classification, dict) else None
+    for cat in categories if isinstance(categories, list) else []:
+        if not isinstance(cat, dict):
+            continue
+        system = str(cat.get("classification_system", "NAICS")).upper()
+        if system != "NAICS":
+            continue
+        for key in ("code", "naics_code", "category"):
+            value = cat.get(key)
+            if isinstance(value, str | int) and _NAICS.fullmatch(str(value)):
+                return IndustryCode(scheme="naics", code=str(value))
+    return None
 
 
 def build_business(subject: KybSubject) -> dict[str, Any]:
@@ -65,10 +93,13 @@ class MiddeskKyb:
         resp = await self._http.request(
             "get_business", "GET", f"/v1/businesses/{quote(business_id, safe='')}"
         )
-        status = json_object(resp, self.name, "get_business").get("status")
+        body = json_object(resp, self.name, "get_business")
+        status = body.get("status")
         if not isinstance(status, str):
             raise VendorResponseInvalidError(self.name, "get_business", "missing status")
         mapped = _STATUS.get(status)
         if mapped is None:
             raise NotFinalError(self.name, "get_business", status)
-        return check_result("business_registration", mapped, provider=self.name)
+        return check_result(
+            "business_registration", mapped, provider=self.name, industry_code=naics_code(body)
+        )

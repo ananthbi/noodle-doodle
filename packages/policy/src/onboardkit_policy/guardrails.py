@@ -11,7 +11,15 @@ from typing import TYPE_CHECKING
 
 from .errors import GuardrailViolation
 from .models import Condition
-from .packs import CountryBlock, GlobalPolicy, IndustryPack, RegionPack, SegmentPack
+from .packs import (
+    CheckType,
+    CountryBlock,
+    GlobalPolicy,
+    IndustryPack,
+    RegionPack,
+    SegmentPack,
+    WebCategoryMatch,
+)
 
 if TYPE_CHECKING:
     from .bundle import Bundle
@@ -67,6 +75,79 @@ def _conditions(path: str, base: Iterable[Condition], cand: Iterable[Condition],
         )
         if weaker:
             out.append(GuardrailViolation("condition_weakened", f"{path}[{b.code}]"))
+
+
+def _added(code: str, path: str, base: Iterable[str], cand: Iterable[str], out: Out) -> None:
+    for item in sorted(set(cand) - set(base)):
+        out.append(GuardrailViolation(code, f"{path}[{item}]"))
+
+
+#: How strict a web_policy_scan outcome is when the policy is missing (higher = stricter).
+_WHEN_MISSING_RANK = {"warn": 0, "needs_document": 1, "review": 1}
+
+
+def _category_match(
+    b: WebCategoryMatch | None, c: WebCategoryMatch | None, path: str, out: Out
+) -> None:
+    """Enabling the web category match turns attacker-controlled site text into corroboration."""
+    if c is None or not c.enabled:
+        return
+    if b is None or not b.enabled:
+        out.append(GuardrailViolation("category_match_enabled", f"{path}.enabled"))
+        return
+    _lowered(
+        "category_match_weakened",
+        f"{path}.min_distinct_keyword_hits",
+        b.min_distinct_keyword_hits,
+        c.min_distinct_keyword_hits,
+        out,
+    )
+    for industry, conflicts in sorted(b.conflicting_industries.items()):
+        _removed(
+            "category_match_conflict_removed",
+            f"{path}.conflicting_industries.{industry}",
+            conflicts,
+            c.conflicting_industries.get(industry, ()),
+            out,
+        )
+
+
+def _check_type(b: CheckType, c: CheckType, path: str, out: Out) -> None:
+    bs, cs = b.web_policy_scan, c.web_policy_scan
+    if bs is None:
+        return
+    if cs is None:
+        out.append(GuardrailViolation("check_type_relaxed", f"{path}.web_policy_scan"))
+        return
+    p = f"{path}.web_policy_scan"
+    _lowered(
+        "check_type_relaxed",
+        f"{p}.when_missing",
+        _WHEN_MISSING_RANK[bs.when_missing],
+        _WHEN_MISSING_RANK[cs.when_missing],
+        out,
+    )
+    _lowered("check_type_relaxed", f"{p}.min_term_hits", bs.min_term_hits, cs.min_term_hits, out)
+    # More terms or paths make "found" (pass) easier to reach.
+    _added("check_type_relaxed", f"{p}.terms", bs.terms, cs.terms, out)
+    _added(
+        "check_type_relaxed", f"{p}.candidate_paths", bs.candidate_paths, cs.candidate_paths, out
+    )
+
+
+def _m2_policy(b: GlobalPolicy, c: GlobalPolicy, out: Out) -> None:
+    p = "policy"
+    _category_match(b.web_category_match, c.web_category_match, f"{p}.web_category_match", out)
+    for name in sorted(set(b.check_types) & set(c.check_types)):
+        _check_type(b.check_types[name], c.check_types[name], f"{p}.check_types.{name}", out)
+    if b.review is not None:
+        _removed(
+            "four_eyes_segment_removed",
+            f"{p}.review.four_eyes_decline_segments",
+            [s.value for s in b.review.four_eyes_decline_segments],
+            [s.value for s in c.review.four_eyes_decline_segments] if c.review else [],
+            out,
+        )
 
 
 def _policy(b: GlobalPolicy, c: GlobalPolicy, out: Out) -> None:
@@ -148,6 +229,7 @@ def _policy(b: GlobalPolicy, c: GlobalPolicy, out: Out) -> None:
         c.appeal_sla_business_days,
         out,
     )
+    _m2_policy(b, c, out)
 
 
 def _country(b: CountryBlock, c: CountryBlock, path: str, out: Out) -> None:
@@ -230,6 +312,9 @@ def _industry(b: IndustryPack, c: IndustryPack, path: str, out: Out) -> None:
     if b.requires_review and not c.requires_review:
         out.append(GuardrailViolation("restricted_industry_removed", f"{path}.requires_review"))
     _removed("check_removed", f"{path}.extra_checks", b.extra_checks, c.extra_checks, out)
+    # A new vendor industry code can corroborate an AI-proposed industry (ADR-0001, T-L3).
+    _added("industry_code_added", f"{path}.naics", b.naics or (), c.naics or (), out)
+    _added("industry_code_added", f"{path}.mcc", b.mcc, c.mcc, out)
 
 
 def _segment(b: SegmentPack, c: SegmentPack, path: str, out: Out) -> None:

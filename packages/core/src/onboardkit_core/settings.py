@@ -63,6 +63,10 @@ class Settings(BaseSettings):
     oidc_audience: str = "onboardkit-api"
     #: Explicit JWKS URL; defaults to `<OIDC_ISSUER>/.well-known/jwks.json`.
     oidc_jwks_url: str | None = None
+    #: IdP organization id -> tenant id (ADR-0010/0016: organizations map 1:1 to tenants). JSON in
+    #: STAFF_ORG_TENANTS, e.g. `{"org_abc123": "ten_default"}`. Staff tenancy comes only from here
+    #: (plus the dev-token `tid` claim in ENV=local|test), never from a client header, path or body.
+    staff_org_tenants: dict[str, str] = Field(default_factory=dict)
     vendor_mode: Literal["mock", "sandbox"] = "mock"
     web_origin: str = "http://localhost:3000"
     otel_exporter_otlp_endpoint: str | None = None

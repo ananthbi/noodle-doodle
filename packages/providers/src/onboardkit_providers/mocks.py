@@ -7,11 +7,12 @@ from __future__ import annotations
 import uuid
 from collections.abc import Mapping
 
-from onboardkit_policy import CheckResult
+from onboardkit_policy import CheckResult, IndustryCode
 from onboardkit_policy.models import CheckStatus
 from onboardkit_providers.errors import NotFinalError
 from onboardkit_providers.mock_logic import (
     KycOutcome,
+    kyb_naics,
     kyb_status,
     sanctions_hits,
     tin_verification_status,
@@ -82,6 +83,21 @@ class MockKyc:
             check_result("tax_id", tin, provider="mock"),
         ]
 
+    async def create_business_inquiry(self, case_id: str, tenant_id: str) -> InquiryRef:
+        """Hosted KYB inquiry (CA). Completed with the same `complete()` test hook."""
+        inquiry_id = _mock_id("inq_", "kyb", tenant_id, case_id)
+        self._outcomes.setdefault(inquiry_id, None)
+        return InquiryRef(
+            id=inquiry_id, hosted_url=f"{self._hosted}/verify?inquiry-id={inquiry_id}"
+        )
+
+    async def get_business_checks(self, inquiry_id: str) -> list[CheckResult]:
+        status = _KYC_STATUS[self._outcome(inquiry_id)]
+        return [
+            check_result(name, status, provider="mock")
+            for name in ("business_registration", "business_number", "beneficial_owners")
+        ]
+
     async def verify_webhook(self, headers: Mapping[str, str], body: bytes) -> bool:
         return persona_verify(self._secret, headers, body)
 
@@ -107,21 +123,26 @@ class MockSanctions:
 
 
 class MockKyb:
+    """Stateless, so the vault (which creates the business) and the worker (which reads the
+    result) agree across processes: the synthetic outcome and NAICS code ride in the mock id."""
+
     name = "middesk"
 
-    def __init__(self) -> None:
-        self._status: dict[str, str] = {}
-
     async def verify(self, subject: KybSubject) -> KybRef:
-        business_id = _mock_id("biz_", subject.external_id)
-        self._status[business_id] = kyb_status(subject.legal_name)
+        naics = kyb_naics(subject.legal_name) or "0"
+        status = kyb_status(subject.legal_name)
+        business_id = f"{_mock_id('biz_', subject.external_id)}.{status}.{naics}"
         return KybRef(id=business_id, status="pending")
 
     async def get_result(self, business_id: str) -> CheckResult:
-        status = self._status.get(business_id)
-        if status is None:
+        _, _, rest = business_id.partition(".")
+        status, _, naics = rest.partition(".")
+        if status not in _KYB_STATUS:
             raise NotFinalError(self.name, "get_business", "unknown")
-        return check_result("business_registration", _KYB_STATUS[status], provider="mock")
+        code = IndustryCode(scheme="naics", code=naics) if naics not in ("", "0") else None
+        return check_result(
+            "business_registration", _KYB_STATUS[status], provider="mock", industry_code=code
+        )
 
 
 class MockPayments:

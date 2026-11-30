@@ -16,6 +16,7 @@ from onboardkit_api.deps import Deps, get_deps, merchant, request_tenant
 from onboardkit_api.http_utils import parse_command
 from onboardkit_api.problems import FieldError, ProblemError
 from onboardkit_api.projection import decision_copy, project_case
+from onboardkit_api.review_service import BUNDLES, condition_texts
 from onboardkit_api.schemas import ClaimRequest, ConfirmProfileRequest, PostMessageRequest
 from onboardkit_api.store import AuditInput, CaseRecord, TenantUow
 from onboardkit_api.vault_client import VaultUnavailableError
@@ -67,7 +68,15 @@ async def get_case(case_id: str, request: Request) -> JSONResponse:
         decision = await uow.latest_decision(case_id)
         message = await decision_copy(uow, case_id, decision.template_id) if decision else None
         payment = await uow.latest_payment(case_id)
-    view = project_case(case, checks, decision, message, {}, payment)
+        texts: dict[str, str] = {}
+        if decision is not None and decision.condition_codes:
+            bundle = await BUNDLES.pinned(uow, case)  # LRU: no DB read once warm
+            texts = condition_texts(bundle, decision.condition_codes) if bundle else {}
+        from onboardkit_api.routes.appeals import appeal_view
+
+        appeal = await appeal_view(uow, case)
+    view = project_case(case, checks, decision, message, texts, payment)
+    view["appeal"] = appeal
     return JSONResponse(view, headers={"Cache-Control": "no-store"})
 
 

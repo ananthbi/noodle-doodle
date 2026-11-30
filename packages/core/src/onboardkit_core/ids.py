@@ -9,12 +9,33 @@ import uuid_utils
 
 from onboardkit_core.constants import DEFAULT_TENANT_ID
 
-Prefix = Literal["ten", "case", "mrc", "evt", "tok", "msg", "dec", "pay"]
+Prefix = Literal[
+    "ten",
+    "case",
+    "mrc",
+    "evt",
+    "tok",
+    "msg",
+    "dec",
+    "pay",
+    # M2 review and appeals (schema.sql "M2 review and appeals").
+    "rvw",
+    "asg",
+    "adc",
+    "apl",
+    "aps",
+    "sig",
+    "rsm",
+]
 
 _UUID7: Final = r"[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
 _PATTERNS: Final[dict[str, re.Pattern[str]]] = {
-    p: re.compile(rf"^{p}_{_UUID7}$") for p in ("case", "mrc", "evt", "tok", "msg", "dec", "pay")
-}
+    p: re.compile(rf"^{p}_{_UUID7}$")
+    for p in (
+        "case", "mrc", "evt", "tok", "msg", "dec", "pay",
+        "rvw", "asg", "adc", "apl", "aps", "sig", "rsm",
+    )
+}  # fmt: skip
 _TENANT: Final = re.compile(rf"^ten_(default|{_UUID7})$")
 
 

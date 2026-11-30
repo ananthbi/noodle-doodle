@@ -44,8 +44,13 @@ STREAM_FIELDS: Final[Mapping[str, tuple[str, ...]]] = {
     "payment.link_created": ("approve_url", "amount"),
     "payment.completed": ("amount",),
     "case.live": ("ttft_seconds",),
+    "appeal.opened": ("appeal_id", "due_at"),
 }
-HYDRATED_TYPES: Final = frozenset({"agent.message", "case.decided", "case.waitlisted"})
+HYDRATED_TYPES: Final = frozenset(
+    {"agent.message", "case.decided", "case.waitlisted", "case.appealed", "appeal.decided"}
+)
+#: Persisted event type -> SSE type where they differ (the CloudEvent is `case.appealed`).
+STREAM_TYPE: Final[Mapping[str, str]] = {"case.appealed": "appeal.statement_received"}
 
 
 def rfc3339(ts: datetime) -> str:
@@ -192,11 +197,32 @@ async def project_stream_event(uow: TenantUow, record: CaseEventRecord) -> dict[
             "template_id": template_id,
             "message": await decision_copy(uow, record.case_id, template_id),
         }
+    elif record.type == "case.appealed":
+        appeal_id, count = payload.get("appeal_id"), payload.get("statements_submitted")
+        if not isinstance(appeal_id, str) or not isinstance(count, int):
+            return None
+        data = {
+            "appeal_id": appeal_id,
+            "statements_submitted": count,
+            "template_id": "appeal.received",
+            "message": await decision_copy(uow, record.case_id, "appeal.received"),
+        }
+    elif record.type == "appeal.decided":
+        appeal_id, outcome = payload.get("appeal_id"), payload.get("outcome")
+        if not isinstance(appeal_id, str) or outcome not in ("upheld", "overturned"):
+            return None
+        template_id = f"appeal.{outcome}"
+        data = {
+            "appeal_id": appeal_id,
+            "outcome": outcome,
+            "template_id": template_id,
+            "message": await decision_copy(uow, record.case_id, template_id),
+        }
     else:
         return None
     return {
         "id": str(record.seq),
-        "type": record.type,
+        "type": STREAM_TYPE.get(record.type, record.type),
         "case_id": record.case_id,
         "occurred_at": rfc3339(record.occurred_at),
         "data": data,

@@ -236,3 +236,121 @@ class PlatformAuditChainHead(Base):
     seq: Mapped[int] = mapped_column(BigInteger)
     hash: Mapped[bytes] = mapped_column(LargeBinary)
     updated_at: Mapped[datetime] = _now()
+
+
+# ---------------------------------------------------------------- M2 review and appeals
+# Migration 0002_review_appeals. Append-only tables are written by INSERT only (DB triggers forbid
+# UPDATE/DELETE); review_queue is the one updatable projection.
+
+
+class PolicyBundle(Base):
+    __tablename__ = "policy_bundles"
+    tenant_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    bundle_hash: Mapped[str] = mapped_column(Text, primary_key=True)
+    bundle_version: Mapped[str] = mapped_column(Text)
+    canonical_json: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = _now()
+
+
+class CaseSignal(Base):
+    __tablename__ = "case_signals"
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(Text)
+    case_id: Mapped[str] = mapped_column(Text)
+    code: Mapped[str] = mapped_column(Text)
+    source_kind: Mapped[str] = mapped_column(Text)
+    source_ref: Mapped[str | None] = mapped_column(Text)
+    source_url: Mapped[str | None] = mapped_column(Text)
+    #: Attacker-controllable text: never logged, never in events or workflow inputs.
+    excerpt: Mapped[str | None] = mapped_column(Text)
+    excerpt_truncated: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    content_sha256: Mapped[str | None] = mapped_column(Text)
+    detector: Mapped[str] = mapped_column(Text)
+    detected_at: Mapped[datetime] = _now()
+
+
+class Appeal(Base):
+    __tablename__ = "appeals"
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(Text)
+    case_id: Mapped[str] = mapped_column(Text)
+    appealed_decision_id: Mapped[str] = mapped_column(Text, unique=True)
+    sla_business_days: Mapped[int] = mapped_column(Integer)
+    opened_at: Mapped[datetime] = _now()
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class AppealStatement(Base):
+    __tablename__ = "appeal_statements"
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(Text)
+    appeal_id: Mapped[str] = mapped_column(Text)
+    #: Merchant free text (same handling as case_messages.body).
+    body: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = _now()
+
+
+class ReviewQueueItem(Base):
+    __tablename__ = "review_queue"
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(Text)
+    case_id: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(Text)
+    opened_decision_id: Mapped[str] = mapped_column(Text)
+    appeal_id: Mapped[str | None] = mapped_column(Text)
+    industry_id: Mapped[str] = mapped_column(Text)
+    region_id: Mapped[str] = mapped_column(Text)
+    country: Mapped[str] = mapped_column(String(2))
+    segment: Mapped[str] = mapped_column(Text)
+    reason_codes: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
+    has_injection_signal: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    opened_at: Mapped[datetime] = _now()
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    assignee_sub: Mapped[str | None] = mapped_column(Text)
+    assigned_at: Mapped[datetime | None]
+    closed_at: Mapped[datetime | None]
+    closed_by_decision_id: Mapped[str | None] = mapped_column(Text)
+    updated_at: Mapped[datetime] = _now()
+
+
+class ReviewAssignment(Base):
+    __tablename__ = "review_assignments"
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(Text)
+    review_item_id: Mapped[str] = mapped_column(Text)
+    action: Mapped[str] = mapped_column(Text)
+    assignee_sub: Mapped[str] = mapped_column(Text)
+    actor_sub: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = _now()
+
+
+class ReviewSummary(Base):
+    __tablename__ = "review_summaries"
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(Text)
+    review_item_id: Mapped[str] = mapped_column(Text)
+    generator: Mapped[str] = mapped_column(Text)
+    model: Mapped[str | None] = mapped_column(Text)
+    prompt_version: Mapped[str] = mapped_column(Text)
+    claims: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    evidence_sha256: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = _now()
+
+
+class AnalystDecision(Base):
+    __tablename__ = "analyst_decisions"
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(Text)
+    review_item_id: Mapped[str] = mapped_column(Text)
+    stage: Mapped[str] = mapped_column(Text, server_default="final")
+    outcome: Mapped[str] = mapped_column(Text)
+    reason_code: Mapped[str] = mapped_column(Text)
+    #: Analyst free text: never logged, never in events.
+    note: Mapped[str | None] = mapped_column(Text)
+    decision_id: Mapped[str | None] = mapped_column(Text)
+    proposal_id: Mapped[str | None] = mapped_column(Text)
+    analyst_sub: Mapped[str] = mapped_column(Text)
+    analyst_role: Mapped[str] = mapped_column(Text)
+    summary_id: Mapped[str | None] = mapped_column(Text)
+    summary_agreement: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = _now()

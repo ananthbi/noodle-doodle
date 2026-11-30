@@ -59,6 +59,33 @@ class CheckRow:
 
 
 @dataclass(frozen=True, slots=True)
+class DecisionRow:
+    """A ``decisions`` row (policy engine or analyst). ``inputs`` holds no identifying text."""
+
+    id: str
+    tier: str
+    reason_codes: tuple[str, ...]
+    decided_by_kind: str
+    bundle_hash: str
+    inputs: Mapping[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class ReviewItemRow:
+    id: str
+    kind: Literal["review", "appeal"]
+    appeal_id: str | None
+    opened_decision_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class AppealRow:
+    id: str
+    appealed_decision_id: str
+    due_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
 class PaymentRow:
     id: str
     provider: str
@@ -137,6 +164,83 @@ class PaymentComplete:
 
 
 @dataclass(frozen=True, slots=True)
+class PolicyBundleInsert:
+    """The pinned bundle's canonical JSON (``policy_bundles``; insert-if-absent)."""
+
+    bundle_hash: str
+    bundle_version: str
+    canonical_json: str
+
+
+@dataclass(frozen=True, slots=True)
+class SignalInsert:
+    """A ``case_signals`` row. ``excerpt`` is attacker-controllable website text: it goes to the
+    database only (never logs, events, step outputs or telemetry). Inserted only if no signal with
+    the same (code, source_kind, source_ref, source_url, detector) exists for the case."""
+
+    id: str
+    code: str
+    source_kind: Literal["website", "merchant_message", "check", "policy", "system"]
+    detector: str
+    source_ref: str | None = None
+    source_url: str | None = None
+    excerpt: str | None = None
+    excerpt_truncated: bool = False
+    content_sha256: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ReviewItemInsert:
+    """A ``review_queue`` row (T3 review or appeal). Filter columns are categorical facts."""
+
+    id: str
+    kind: Literal["review", "appeal"]
+    opened_decision_id: str
+    industry_id: str
+    region_id: str
+    country: str
+    segment: str
+    reason_codes: tuple[str, ...]
+    has_injection_signal: bool
+    opened_at: datetime
+    due_at: datetime
+    appeal_id: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class AppealInsert:
+    id: str
+    appealed_decision_id: str
+    sla_business_days: int
+    opened_at: datetime
+    due_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class SummaryClaim:
+    text: str
+    citations: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ReviewSummaryDraft:
+    """Advisory reviewer summary (FR-4.2 P1, ADR-0015). No tier, score, limit or decision."""
+
+    generator: Literal["offline", "anthropic"]
+    model: str | None
+    prompt_version: str
+    claims: tuple[SummaryClaim, ...]
+    evidence_sha256: str
+
+
+@dataclass(frozen=True, slots=True)
+class SummaryInsert:
+    id: str
+    review_item_id: str
+    draft: ReviewSummaryDraft
+
+
+@dataclass(frozen=True, slots=True)
 class AgentMessage:
     """An assistant message. ``body`` is template copy only (FR-1.7), never model output."""
 
@@ -178,7 +282,26 @@ class NotPinned:
     """The case has no pinned policy bundle yet (`bundle_hash IS NULL`)."""
 
 
-Guard = StatusIn | RevisionIs | CheckNotTerminal | NoDecisionWithInputs | NoOpenPayment | NotPinned
+@dataclass(frozen=True, slots=True)
+class NoOpenReviewItem:
+    """No open ``review_queue`` item for the case (the DB allows one at a time)."""
+
+
+@dataclass(frozen=True, slots=True)
+class NoAppealOnCase:
+    """The case has never been appealed (Balaji 2026-11-30: every decline is appealable once)."""
+
+
+Guard = (
+    StatusIn
+    | RevisionIs
+    | CheckNotTerminal
+    | NoDecisionWithInputs
+    | NoOpenPayment
+    | NotPinned
+    | NoOpenReviewItem
+    | NoAppealOnCase
+)
 
 #: Columns of ``cases`` a mutation may set. Anything else is a programming error.
 CASE_UPDATABLE = frozenset(
@@ -211,6 +334,12 @@ class Mutation:
     agent_messages: tuple[AgentMessage, ...] = ()
     events: tuple[EventSpec, ...] = ()
     audit: tuple[AuditSpec, ...] = ()
+    # M2 review and appeals.
+    bundle_insert: PolicyBundleInsert | None = None
+    signals: tuple[SignalInsert, ...] = ()
+    appeal: AppealInsert | None = None
+    review_item: ReviewItemInsert | None = None
+    summary: SummaryInsert | None = None
 
     def __post_init__(self) -> None:
         bad = set(self.case_updates) - CASE_UPDATABLE
@@ -231,6 +360,22 @@ class CaseStore(Protocol):
     async def get_checks(self, tenant_id: str, case_id: str) -> Mapping[str, CheckRow]: ...
 
     async def get_open_payment(self, tenant_id: str, case_id: str) -> PaymentRow | None: ...
+
+    async def latest_decision(self, tenant_id: str, case_id: str) -> DecisionRow | None: ...
+
+    async def get_decision(
+        self, tenant_id: str, case_id: str, decision_id: str
+    ) -> DecisionRow | None: ...
+
+    async def get_open_review_item(self, tenant_id: str, case_id: str) -> ReviewItemRow | None: ...
+
+    async def get_appeal(self, tenant_id: str, case_id: str) -> AppealRow | None: ...
+
+    async def get_policy_bundle(self, tenant_id: str, bundle_hash: str) -> str | None:
+        """The pinned bundle's canonical JSON from ``policy_bundles`` (survives pack changes)."""
+        ...
+
+    async def signal_codes(self, tenant_id: str, case_id: str) -> frozenset[str]: ...
 
     async def apply(self, mutation: Mutation) -> bool: ...
 
@@ -278,8 +423,34 @@ class Clock(Protocol):
     def now(self) -> datetime: ...
 
 
+IdPrefix = Literal["msg", "dec", "pay", "rvw", "apl", "sig", "rsm"]
+
+
 class IdFactory(Protocol):
-    def new(self, prefix: Literal["msg", "dec", "pay"]) -> str: ...
+    def new(self, prefix: IdPrefix) -> str: ...
+
+
+class ReviewerSummarizer(Protocol):
+    """Advisory reviewer summary with citations (FR-4.2 P1, ADR-0015).
+
+    Implemented by the agents lane (``onboardkit_agents``: ``ReviewSummaryAgent.run(evidence)``);
+    the adapter builds the evidence pack for the item, calls the agent and returns a draft whose
+    citations resolve to evidence refs. Called by the worker when a review item opens, never on a
+    request path. ``None`` = no summary (the default offline stub; the analyst sees none).
+    """
+
+    async def summarize(
+        self, tenant_id: str, case_id: str, review_item_id: str
+    ) -> ReviewSummaryDraft | None: ...
+
+
+class NoopSummarizer:
+    """Default until the agents lane ships the summary agent: never produces a summary."""
+
+    async def summarize(
+        self, tenant_id: str, case_id: str, review_item_id: str
+    ) -> ReviewSummaryDraft | None:
+        return None
 
 
 def summarize(signals: Sequence[tuple[str, str]]) -> list[str]:

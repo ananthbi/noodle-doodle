@@ -71,6 +71,8 @@ class StaffPrincipal:
     roles: frozenset[str]
     tenant_id: str | None = None
     kind: Literal["staff"] = "staff"
+    #: IdP organization id (Auth0 `org_id`); the api maps it to a tenant server-side.
+    org_id: str | None = None
 
     @property
     def principal_key(self) -> str:
@@ -239,10 +241,12 @@ def _staff_from_claims(claims: Mapping[str, Any]) -> StaffPrincipal:
     if not isinstance(sub, str) or not sub:
         raise AuthError("invalid staff claims")
     tid = claims.get("tid")
+    org = claims.get("org_id")
     return StaffPrincipal(
         subject=sub,
         roles=_roles_from_claims(claims),
         tenant_id=tid if isinstance(tid, str) and is_valid_id("ten", tid) else None,
+        org_id=org if isinstance(org, str) and 0 < len(org) <= 128 else None,
     )
 
 
@@ -276,9 +280,11 @@ class DevOidc:
         ttl_s: int = 900,
         now: int | None = None,
         audience: str | None = None,
+        tenant_id: str | None = None,
+        org_id: str | None = None,
     ) -> str:
         iat = int(time.time()) if now is None else now
-        claims = {
+        claims: dict[str, Any] = {
             "iss": self.issuer,
             "aud": audience or self.audience,
             "sub": subject,
@@ -286,6 +292,10 @@ class DevOidc:
             "iat": iat,
             "exp": iat + ttl_s,
         }
+        if tenant_id is not None:
+            claims["tid"] = tenant_id
+        if org_id is not None:
+            claims["org_id"] = org_id
         return jwt.encode(claims, self._key, algorithm="RS256", headers={"kid": self.kid})
 
     def verify(self, token: str) -> StaffPrincipal:
