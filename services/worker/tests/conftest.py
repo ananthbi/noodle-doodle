@@ -26,6 +26,7 @@ from onboardkit_worker.ports import (
     AppealInsert,
     AppealRow,
     AuditSpec,
+    CaseFactsRow,
     CaseRow,
     CheckNotTerminal,
     CheckRow,
@@ -43,6 +44,7 @@ from onboardkit_worker.ports import (
     ReviewItemRow,
     RevisionIs,
     SignalInsert,
+    SignalRefRow,
     StatusIn,
     SummaryInsert,
 )
@@ -116,7 +118,13 @@ class FakeStore:
     def _rows(self, case_id: str) -> list[DecisionRow]:
         rows = [
             DecisionRow(
-                d.id, d.tier, d.reason_codes, "policy_engine", d.bundle_hash, dict(d.inputs)
+                d.id,
+                d.tier,
+                d.reason_codes,
+                "policy_engine",
+                d.bundle_hash,
+                dict(d.inputs),
+                d.risk_score,
             )
             for c, d in self.decisions
             if c == case_id
@@ -149,6 +157,32 @@ class FakeStore:
 
     async def signal_codes(self, tenant_id: str, case_id: str) -> frozenset[str]:
         return frozenset(s.code for s in self.signals[case_id])
+
+    async def case_facts(self, tenant_id: str, case_id: str) -> CaseFactsRow | None:
+        case = self.cases.get(case_id)
+        if case is None:
+            return None
+        p = case.profile or {}
+        conf = p.get("industry_confidence")
+        return CaseFactsRow(
+            industry_id=p.get("industry_id"),
+            industry_confidence=float(conf) if conf is not None else None,
+            segment=p.get("segment"),
+            country=p.get("country"),
+            channels=tuple(p.get("channels") or ()),
+            has_web_url=p.get("web_url") is not None,
+            bundle_hash=case.bundle_hash,
+            required_checks=case.required_checks,
+        )
+
+    async def signal_refs(self, tenant_id: str, case_id: str) -> tuple[SignalRefRow, ...]:
+        return tuple(
+            SignalRefRow(s.id, s.code, s.source_kind, s.detector) for s in self.signals[case_id]
+        )
+
+    async def engine_decision(self, tenant_id: str, case_id: str) -> DecisionRow | None:
+        rows = [r for r in self._rows(case_id) if r.decided_by_kind == "policy_engine"]
+        return rows[-1] if rows else None
 
     def analyst_decides(self, case_id: str, tier: str, n: int) -> str:
         """What the api does on an analyst decision: decision row, item closed, status set."""
